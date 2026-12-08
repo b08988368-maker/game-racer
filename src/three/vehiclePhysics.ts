@@ -393,9 +393,9 @@ export function stepVehiclePhysics(
   let avgComp = 0;
   for (let w = 0; w < 4; w++) {
     const wh = dyn.wheels[w];
-    const bumpK = SURFACE_MODIFIERS[wh.surface].bumpAmplitude;
+    const bumpK = SURFACE_MODIFIERS[wh.surface].bumpAmplitude * 0.52;
     const bumpNoise =
-      bumpK > 0 ? Math.sin(dyn.surfacePhase + w * 1.73) * bumpK * Math.min(1, absFwd / 24) : 0;
+      bumpK > 0 ? Math.sin(dyn.surfacePhase + w * 1.73) * bumpK * Math.min(1, absFwd / 28) : 0;
     const targetComp = inp.airborne
       ? 0.08
       : THREE.MathUtils.clamp((targetLoads[w] / nomWheelN) * 0.42 + bumpNoise, 0.05, 0.96);
@@ -413,10 +413,10 @@ export function stepVehiclePhysics(
 
   // 5. Load-Sensitive Pacejka Tire Slip Curve + Friction Ellipse + Asymmetric Shoulder Pull + Trail-Braking
   const absSpeed = Math.abs(nextFwd);
-  const speedRatio = Math.min(1, absSpeed / 7.5);
-  const speedTurnScale = THREE.MathUtils.lerp(1.0, 1 - tuning.steerSpeedSensitivity * 0.74, Math.min(1, absSpeed / 96));
+  const speedRatio = Math.min(1, absSpeed / 7.2);
+  const speedTurnScale = THREE.MathUtils.lerp(1.0, 1 - tuning.steerSpeedSensitivity * 0.60, Math.min(1, absSpeed / 102));
   const handlingFactor =
-    (2.34 + (inp.handlingStat / 100) * 1.24) * (inp.spikedTimer > 0 ? 0.78 : 1.0);
+    (2.38 + (inp.handlingStat / 100) * 1.26) * (inp.spikedTimer > 0 ? 0.78 : 1.0);
   const breakerBoost = inp.isSpeedbreaker ? 1.66 : 1.0;
   const trailBraking = !inp.airborne && inp.brakeInput && Math.abs(inp.rawSteerInput) > 0.12 && absSpeed > 18;
   const handbrakeTurn = inp.handbrakeInput
@@ -496,14 +496,14 @@ export function stepVehiclePhysics(
   const cornerGripCeiling = Math.max(8.5, STANDARD_GRAVITY_MPS2 * 1.24 * Dbase * aeroGripSupport * bankTurnSupport);
   const ayDemand = Math.abs(yawRate * absSpeed);
   const lateralLoadRatio = ayDemand / cornerGripCeiling;
-  if (!inp.airborne && !inp.isSpeedbreaker && !trailBraking && lateralLoadRatio > 0.92) {
-    const excessRatio = lateralLoadRatio - 0.92;
-    const throttlePushPenalty = effectiveThrottle > 0.45 ? 1.15 : 0.72;
-    const understeerScale = Math.max(0.46, 1 / (1 + excessRatio * 0.85 * throttlePushPenalty));
+  if (!inp.airborne && !inp.isSpeedbreaker && !trailBraking && lateralLoadRatio > 0.96) {
+    const excessRatio = lateralLoadRatio - 0.96;
+    const throttlePushPenalty = effectiveThrottle > 0.45 ? 1.12 : 0.68;
+    const understeerScale = Math.max(0.55, 1 / (1 + excessRatio * 0.80 * throttlePushPenalty));
     yawRate *= understeerScale;
   } else if (trailBraking) {
     // Trail braking shifts weight onto front tires, rewarding brave late brakers with extra nose rotation
-    yawRate *= 1.08;
+    yawRate *= 1.10;
   }
 
   yawRate *= THREE.MathUtils.clamp(0.65 + 0.35 * ellipseScale * avgGripMult * tuning.tireGripMultiplier, 0.48, 1.22);
@@ -539,28 +539,28 @@ export function stepVehiclePhysics(
       tuning.driftSlipEase;
     nextLat += (yawRate * nextFwd * lateralInject + bankGravityLat * 0.48) * dt;
 
-    const counterSteering = inp.rawSteerInput * nextLat < -0.08;
-    const slipSaturationDamp = gripDemand > 0.84 ? Math.max(0.66, 1 - (gripDemand - 0.84) * 0.52) : 1.0;
+    const counterSteering = inp.rawSteerInput * nextLat < -0.06;
+    const slipSaturationDamp = gripDemand > 0.86 ? Math.max(0.70, 1 - (gripDemand - 0.86) * 0.48) : 1.0;
     const baseDamp = inp.handbrakeInput
-      ? 4.4 / Math.max(0.7, tuning.driftSlipEase)
+      ? 4.7 / Math.max(0.7, tuning.driftSlipEase)
       : trailBraking
-        ? 5.9 / Math.max(0.75, tuning.driftSlipEase)
-        : (11.8 + (inp.handlingStat / 100) * 3.6) *
-          (Math.abs(inp.rawSteerInput) < 0.08 ? 1.55 : 1.0) *
+        ? 6.4 / Math.max(0.75, tuning.driftSlipEase)
+        : (14.4 + (inp.handlingStat / 100) * 4.0) *
+          (Math.abs(inp.rawSteerInput) < 0.08 ? 1.68 : 1.0) *
           slipSaturationDamp;
-    const escDampBoost = assists.stabilityControl && !inp.handbrakeInput ? 1.15 : 1.0;
+    const escDampBoost = assists.stabilityControl && !inp.handbrakeInput ? 1.16 : 1.0;
     const wetLatFactor = 1 - effWet * 0.14;
     const pacejkaBite = THREE.MathUtils.clamp(
       avgGripMult * tuning.tireGripMultiplier * ellipseScale * surfaceSpec.lateralDamping * wetLatFactor,
-      0.40,
-      1.36,
+      0.44,
+      1.42,
     );
     const totalLatDamp =
-      baseDamp * pacejkaBite * escDampBoost * (inp.isSpeedbreaker ? 1.95 : 1.0) * (counterSteering ? 2.25 : 1.0);
+      baseDamp * pacejkaBite * escDampBoost * (inp.isSpeedbreaker ? 1.95 : 1.0) * (counterSteering ? 2.6 : 1.0);
     nextLat = THREE.MathUtils.damp(nextLat, 0, totalLatDamp, dt);
 
     if (Math.abs(nextLat) > 2.8) {
-      const scrubStrength = inp.handbrakeInput ? 0.15 : 0.092;
+      const scrubStrength = inp.handbrakeInput ? 0.14 : 0.088;
       nextFwd *= 1 - Math.min(0.24, scrubStrength * (1 / Math.max(0.55, Math.abs(rearLatForceNorm) + 0.45)) * dt);
     }
   }
@@ -647,34 +647,58 @@ export function stepVehiclePhysics(
   dyn.prevLateralSpeed = nextLat;
   dyn.yawRate = yawRate;
 
-  // Suspension-driven visual heave, pitch, roll (including subtle gear-shift squat)
+  // Planted suspension heave, pitch, and anti-two-wheel body roll (never lifts chassis above neutral ride height)
   const frontAvgComp = (dyn.wheels[0].compression + dyn.wheels[1].compression) * 0.5;
   const rearAvgComp = (dyn.wheels[2].compression + dyn.wheels[3].compression) * 0.5;
   const leftAvgComp = (dyn.wheels[0].compression + dyn.wheels[2].compression) * 0.5;
   const rightAvgComp = (dyn.wheels[1].compression + dyn.wheels[3].compression) * 0.5;
 
-  const shiftPitchKick = dyn.shiftDipTimer > 0 ? 0.014 : 0;
-  const suspPitch = (frontAvgComp - rearAvgComp) * -0.048 + shiftPitchKick;
-  const suspRoll = (leftAvgComp - rightAvgComp) * 0.046;
+  const shiftPitchKick = dyn.shiftDipTimer > 0 ? 0.006 * (dyn.shiftDipTimer / 0.055) : 0;
+  const suspPitch = (frontAvgComp - rearAvgComp) * -0.026 + shiftPitchKick;
+  const suspRoll = (leftAvgComp - rightAvgComp) * 0.018;
   const downforceSink = inp.airborne
     ? 0
-    : THREE.MathUtils.clamp((avgComp - 0.42) * 0.028 + (absSpeed / 90) * 0.020 * tuning.aeroDownforce, -0.008, 0.030);
-  dyn.heaveOffset = THREE.MathUtils.damp(dyn.heaveOffset, downforceSink, 16, inp.rawDt);
+    : THREE.MathUtils.clamp((avgComp - 0.42) * 0.018 + (absSpeed / 90) * 0.022 * tuning.aeroDownforce, 0, 0.028);
+  dyn.heaveOffset = THREE.MathUtils.damp(dyn.heaveOffset, downforceSink, 10, inp.rawDt);
 
   out.forwardSpeed = nextFwd;
   out.lateralSpeed = nextLat;
   out.yawRate = yawRate;
   out.heaveOffset = dyn.heaveOffset;
-  out.targetPitch = THREE.MathUtils.clamp(suspPitch, -0.042, 0.042);
+  out.targetPitch = THREE.MathUtils.clamp(suspPitch, -0.022, 0.022);
   out.targetRoll = THREE.MathUtils.clamp(
-    suspRoll - inp.rawSteerInput * Math.min(1, absSpeed / 30) * 0.014,
-    -0.044,
-    0.044,
+    suspRoll - inp.rawSteerInput * Math.min(1, absSpeed / 30) * 0.007,
+    -0.018,
+    0.018,
   );
   out.wheelspinIntensity = wheelspinIntensity;
   out.surface = centerSurface;
   out.absActive = absActive;
   out.tcsActive = tcsActive;
+}
+
+/**
+ * Projects world-space road slopePitch (along trackTangent) and bankAngle (along trackRight)
+ * into a vehicle's local heading frame under Three.js 'YXZ' Euler order, keeping all 4 wheels
+ * planted flush with sloped/banked asphalt even during deep drifts, spins, or roadblocks.
+ */
+export function projectSurfaceAnglesToHeading(
+  slopePitch: number,
+  bankAngle: number,
+  trackTangentX: number,
+  trackTangentZ: number,
+  carHeading: number,
+): { pitch: number; roll: number } {
+  const fwdX = -Math.sin(carHeading);
+  const fwdZ = -Math.cos(carHeading);
+  const rgtX = Math.cos(carHeading);
+  const rgtZ = -Math.sin(carHeading);
+  // trackRight = trackTangent x (0, 1, 0) = (-trackTangentZ, 0, trackTangentX)
+  const trkRightX = -trackTangentZ;
+  const trkRightZ = trackTangentX;
+  const pitch = slopePitch * (fwdX * trackTangentX + fwdZ * trackTangentZ) + bankAngle * (fwdX * trkRightX + fwdZ * trkRightZ);
+  const roll = slopePitch * (rgtX * trackTangentX + rgtZ * trackTangentZ) + bankAngle * (rgtX * trkRightX + rgtZ * trkRightZ);
+  return { pitch, roll };
 }
 
 export function syncWheelTelemetry(

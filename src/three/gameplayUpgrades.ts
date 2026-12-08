@@ -1,5 +1,5 @@
 import type { EaTraxEntry } from '../audio/musicEngine';
-import type { CarSpec, EngineSoundProfile } from '../types/game';
+import type { CarSpec, EngineSoundProfile, TrackDifficulty } from '../types/game';
 
 export interface RampLaunchInput {
   forwardSpeedMs: number;
@@ -20,6 +20,7 @@ export interface TrafficSpawnSlot {
   trackIdx: number;
   laneOffset: number;
   isTruck: boolean;
+  isOncoming: boolean;
   specIndex: number;
   paintHex: string;
   cruiseSpeedMs: number;
@@ -131,6 +132,7 @@ export function generateTrafficSpawnSlots(
   count: number,
   totalSamples: number,
   roadHalfWidth: number,
+  oncomingFraction = 0,
 ): TrafficSpawnSlot[] {
   const slots: TrafficSpawnSlot[] = [];
   if (count <= 0 || totalSamples < 40) return slots;
@@ -145,13 +147,21 @@ export function generateTrafficSpawnSlots(
 
   // Deterministic sporty & daily-driver civilian spec indices (cars 0..6 excluding high-end exotics)
   const carSpecIndices = [0, 1, 2, 3, 4, 5];
+  const clampedOncoming = Math.max(0, Math.min(0.6, oncomingFraction));
 
   for (let i = 0; i < count; i++) {
     const frac = (i + 0.35 + ((i % 3) - 1) * 0.12) / count;
     const rawIdx = Math.floor(usableStart + Math.min(0.995, Math.max(0.005, frac)) * span);
     const trackIdx = ((rawIdx % totalSamples) + totalSamples) % totalSamples;
     const laneStep = (i * 3 + Math.floor(i / 2)) % laneFracs.length;
-    const laneOffset = Number((laneFracs[laneStep] * maxLane).toFixed(2));
+    let laneOffset = Number((laneFracs[laneStep] * maxLane).toFixed(2));
+    let isOncoming = false;
+    if (clampedOncoming > 0) {
+      isOncoming = ((i * 37 + 13) % 100) / 100 < clampedOncoming;
+      const sideFracs = [0.24, 0.52, 0.80];
+      const mag = sideFracs[(i + Math.floor(i / 2)) % sideFracs.length] * maxLane;
+      laneOffset = Number(((isOncoming ? -1 : 1) * Math.max(2.0, mag)).toFixed(2));
+    }
     const isTruck = i % 5 === 0;
     const specIndex = isTruck ? 1 : carSpecIndices[i % carSpecIndices.length];
     const paintHex = TRAFFIC_PAINT_PALETTE[(i * 5 + 3) % TRAFFIC_PAINT_PALETTE.length];
@@ -163,6 +173,7 @@ export function generateTrafficSpawnSlots(
       trackIdx,
       laneOffset,
       isTruck,
+      isOncoming,
       specIndex,
       paintHex,
       cruiseSpeedMs,
@@ -220,7 +231,7 @@ export function evaluateCountdownLaunch(
     return {
       grade: 'perfect',
       speedBoostMs: 17.5 + safeTurbo * 1.15,
-      boostDurationSec: 1.35,
+      boostDurationSec: 0.95,
       nosBonus: 15,
       bountyBonus: 450,
       wheelspinParticles: false,
@@ -230,8 +241,8 @@ export function evaluateCountdownLaunch(
   if (rpm > 0.88) {
     return {
       grade: 'wheelspin',
-      speedBoostMs: 13.0 + safeTurbo * 0.9,
-      boostDurationSec: 0.9,
+      speedBoostMs: 12.2 + safeTurbo * 0.85,
+      boostDurationSec: 0.65,
       nosBonus: 5,
       bountyBonus: 150,
       wheelspinParticles: true,
@@ -240,8 +251,8 @@ export function evaluateCountdownLaunch(
   }
   return {
     grade: 'standard',
-    speedBoostMs: 6.5 + safeTurbo * 0.5,
-    boostDurationSec: 0.35,
+    speedBoostMs: 6.0 + safeTurbo * 0.45,
+    boostDurationSec: 0.25,
     nosBonus: 0,
     bountyBonus: 0,
     wheelspinParticles: false,
@@ -288,13 +299,13 @@ export function stepSlipstreamSlingshot(
     state.charge = Math.min(1, state.charge + stepDt * 0.88);
     if (state.charge >= 1) {
       state.charge = 0;
-      state.boostTimer = 1.45;
-      state.cooldownTimer = 2.0;
+      state.boostTimer = 1.15;
+      state.cooldownTimer = 2.5;
       return {
         triggered: true,
         nosBonus: 12,
         bountyBonus: 500,
-        speedKickMs: 11.5,
+        speedKickMs: 7.5,
       };
     }
   } else if (state.boostTimer <= 0) {
@@ -316,7 +327,8 @@ export type StyleComboEventType =
   | 'smash'
   | 'shortcut'
   | 'roadblock'
-  | 'takedown';
+  | 'takedown'
+  | 'overtake';
 
 export interface StyleComboState {
   multiplier: number; // 1..5
@@ -350,6 +362,7 @@ const STYLE_EVENT_POINTS: Record<StyleComboEventType, { stylePts: number; baseBo
   shortcut: { stylePts: 800, baseBounty: 1500, streakWeight: 2 },
   roadblock: { stylePts: 900, baseBounty: 1500, streakWeight: 2 },
   takedown: { stylePts: 1200, baseBounty: 2500, streakWeight: 2 },
+  overtake: { stylePts: 550, baseBounty: 350, streakWeight: 1 },
 };
 
 /**
@@ -674,5 +687,634 @@ export function stepMenuDynoRun(
     downshifted: state.gear < prevGear,
   };
 }
+
+export interface RaceRewardInput {
+  mode: 'circuit' | 'sprint' | 'knockout' | 'tollbooth' | 'speedtrap' | 'blacklist' | 'pursuit' | 'freeroam';
+  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Expert';
+  won: boolean;
+  busted: boolean;
+  knockedOut: boolean;
+  tollboothExpired: boolean;
+  position: number;
+  carTier: number;
+  carPrice: number;
+  sessionBounty: number;
+  highestHeat: number;
+  copsTakedowns: number;
+  roadblocksBreached: number;
+  tollboothCheckpoint: number;
+  tollboothTimeLeftMs: number;
+  rivalCashReward?: number;
+  rivalBountyReward?: number;
+  missionCompleted?: boolean;
+  missionCashReward?: number;
+  missionBountyReward?: number;
+}
+
+export interface RaceRewardBreakdown {
+  cashEarned: number;
+  bountyEarned: number;
+  difficultyMult: number;
+  prestigeMult: number;
+  difficultyBonusCash: number;
+  heatBonusCash: number;
+  prestigeBonusCash: number;
+}
+
+const DIFFICULTY_REWARD_MULT: Record<RaceRewardInput['difficulty'], number> = {
+  Easy: 1.0,
+  Medium: 1.32,
+  Hard: 1.68,
+  Expert: 2.15,
+};
+
+/**
+ * Unified progression economy calculator:
+ * Scales Cash & Bounty dynamically by Mode, Difficulty, Car Tier/Prestige,
+ * Police Heat Survived, Takedowns, and Roadblocks Breached.
+ */
+export function computeRaceRewards(input: RaceRewardInput): RaceRewardBreakdown {
+  const diffMult = DIFFICULTY_REWARD_MULT[input.difficulty] ?? 1.0;
+  const clampedTier = Math.max(1, Math.min(5, Math.round(input.carTier || 1)));
+  const prestigeMult = 1 + (clampedTier - 1) * 0.16 + Math.min(0.24, Math.max(0, input.carPrice) / 950000);
+
+  if (input.busted) {
+    return {
+      cashEarned: 0,
+      bountyEarned: Math.round(input.sessionBounty * 0.25),
+      difficultyMult: diffMult,
+      prestigeMult,
+      difficultyBonusCash: 0,
+      heatBonusCash: 0,
+      prestigeBonusCash: 0,
+    };
+  }
+
+  let baseCash = 0;
+  if (input.knockedOut) {
+    baseCash = input.position <= 3 ? 2800 : 1400;
+  } else if (input.tollboothExpired) {
+    baseCash = input.tollboothCheckpoint * 1100;
+  } else if (input.mode === 'tollbooth') {
+    baseCash = 20000 + Math.round(input.tollboothTimeLeftMs * 0.22);
+  } else if (input.mode === 'speedtrap') {
+    baseCash = input.position === 1 ? 19000 : input.position === 2 ? 10500 : 5000;
+  } else if (input.mode === 'pursuit' || input.mode === 'freeroam') {
+    baseCash = Math.max(2500, Math.round(input.sessionBounty * 0.86));
+  } else if (input.mode === 'blacklist' && input.rivalCashReward !== undefined) {
+    baseCash = input.won ? input.rivalCashReward : 4500;
+  } else if (input.mode === 'knockout') {
+    baseCash = input.position === 1 ? 24000 : input.position === 2 ? 12500 : 5500;
+  } else if (input.mode === 'sprint') {
+    baseCash = input.position === 1 ? 14500 : input.position === 2 ? 8000 : input.position === 3 ? 4500 : 2200;
+  } else {
+    baseCash = input.position === 1 ? 18500 : input.position === 2 ? 10000 : input.position === 3 ? 5500 : 2800;
+  }
+
+  const missionCash = input.missionCompleted && input.missionCashReward ? input.missionCashReward : 0;
+  const scaledRaceCash = Math.round((baseCash + missionCash) * diffMult * prestigeMult);
+  const difficultyBonusCash = Math.max(0, Math.round((baseCash + missionCash) * (diffMult - 1)));
+  const prestigeBonusCash = Math.max(0, Math.round((baseCash + missionCash) * diffMult * (prestigeMult - 1)));
+
+  const heatCombatValid = !input.knockedOut;
+  const heatFactor = Math.max(0, Math.min(5, input.highestHeat) - 1);
+  const heatBonusCash = heatCombatValid
+    ? Math.round(
+        (heatFactor * 2200 +
+          Math.max(0, input.copsTakedowns) * 1100 +
+          Math.max(0, input.roadblocksBreached) * 1400) *
+          (input.won ? 1.0 : 0.45),
+      )
+    : 0;
+
+  const cashEarned = Math.round((scaledRaceCash + heatBonusCash) / 50) * 50;
+
+  const winBountyBase =
+    input.won && input.rivalBountyReward
+      ? input.rivalBountyReward
+      : input.won
+        ? input.mode === 'knockout' || input.mode === 'tollbooth' || input.mode === 'speedtrap'
+          ? 4500
+          : 3000
+        : 900;
+  const missionBounty = input.missionCompleted && input.missionBountyReward ? input.missionBountyReward : 0;
+  const rawExtraBounty = Math.round((winBountyBase + missionBounty) * (0.85 + diffMult * 0.25));
+  const bountyEarned = Math.round(input.sessionBounty + rawExtraBounty);
+
+  return {
+    cashEarned,
+    bountyEarned,
+    difficultyMult: diffMult,
+    prestigeMult,
+    difficultyBonusCash,
+    heatBonusCash,
+    prestigeBonusCash,
+  };
+}
+
+export interface RampColliderSpec {
+  position: { x: number; z: number };
+  tangent: { x: number; z: number };
+  right: { x: number; z: number };
+  length: number;
+  halfWidth: number;
+  height: number;
+  launchAngle: number;
+}
+
+export interface RampInteractionInput {
+  posX: number;
+  posZ: number;
+  airHeight: number;
+  verticalVel: number;
+  forwardSpeed: number;
+  lateralSpeed: number;
+  heading: number;
+  vehicleHalfW: number;
+  vehicleHalfL: number;
+  nosActive: boolean;
+  allowLipLaunch: boolean;
+  ramps: readonly RampColliderSpec[];
+}
+
+export interface RampInteractionResult {
+  posX: number;
+  posZ: number;
+  airHeight: number;
+  verticalVel: number;
+  forwardSpeed: number;
+  lateralSpeed: number;
+  activeRampFloorY: number;
+  rampSlopePitch: number;
+  lipLaunched: boolean;
+  sideOrBackWallHit: boolean;
+}
+
+/**
+ * Resolves solid jumper/ramp interactions for ALL vehicles (racers, civilian traffic, and police):
+ * - Entering cleanly from the front mouth (or already riding atop the deck) climbs smoothly with deck slope & launch.
+ * - Hitting the vertical rear cliff face or solid lateral side walls below deck level collides cleanly
+ *   and deflects the vehicle outside instead of driving/teleporting through the 3D jumper prism.
+ */
+export function resolveVehicleRampInteraction(inp: RampInteractionInput): RampInteractionResult {
+  let posX = inp.posX;
+  let posZ = inp.posZ;
+  let airHeight = inp.airHeight;
+  let verticalVel = inp.verticalVel;
+  let forwardSpeed = inp.forwardSpeed;
+  let lateralSpeed = inp.lateralSpeed;
+  let activeRampFloorY = 0;
+  let rampSlopePitch = 0;
+  let lipLaunched = false;
+  let sideOrBackWallHit = false;
+
+  const vFwdX = -Math.sin(inp.heading);
+  const vFwdZ = -Math.cos(inp.heading);
+  const vRgtX = Math.cos(inp.heading);
+  const vRgtZ = -Math.sin(inp.heading);
+  let vx = vFwdX * forwardSpeed + vRgtX * lateralSpeed;
+  let vz = vFwdZ * forwardSpeed + vRgtZ * lateralSpeed;
+
+  for (let i = 0; i < inp.ramps.length; i++) {
+    const ramp = inp.ramps[i];
+    const rx = posX - ramp.position.x;
+    const rz = posZ - ramp.position.z;
+    const along = rx * ramp.tangent.x + rz * ramp.tangent.z;
+    const lat = rx * ramp.right.x + rz * ramp.right.z;
+
+    const effHalfW = ramp.halfWidth + inp.vehicleHalfW * 0.55;
+    const backMargin = inp.vehicleHalfL * 0.45;
+    if (along < -0.45 || along > ramp.length + backMargin + 0.5 || Math.abs(lat) > effHalfW + 0.65) {
+      continue;
+    }
+
+    const clampedAlong = Math.min(ramp.length, Math.max(0, along));
+    const rampY = computeRampDeckHeight(clampedAlong, ramp.length, ramp.height);
+    const headingAlign = vFwdX * ramp.tangent.x + vFwdZ * ramp.tangent.z;
+    const movingForwardOntoMouth = along <= 2.35 && forwardSpeed >= 0 && headingAlign > 0.15;
+    const alreadyAboveDeck = airHeight >= rampY - 0.52;
+    const insideDeckLat = Math.abs(lat) <= ramp.halfWidth + 0.42;
+
+    // 1. Solid side wall or rear vertical face collision if vehicle is below the ramp deck height
+    if (!alreadyAboveDeck && !movingForwardOntoMouth && rampY > 0.42) {
+      const distSide = effHalfW - Math.abs(lat);
+      const distRear = ramp.length + backMargin - along;
+      const inRearBand = along >= ramp.length * 0.65 && distRear >= 0;
+
+      if (distSide >= 0 || inRearBand) {
+        sideOrBackWallHit = true;
+        if (inRearBand && (!insideDeckLat || distRear <= distSide + 0.45)) {
+          // Push clear of vertical back face of the jumper
+          const push = distRear + 0.12;
+          posX += ramp.tangent.x * push;
+          posZ += ramp.tangent.z * push;
+          const vn = vx * ramp.tangent.x + vz * ramp.tangent.z;
+          if (vn < 0) {
+            vx -= ramp.tangent.x * vn * 1.25;
+            vz -= ramp.tangent.z * vn * 1.25;
+            vx *= 0.72;
+            vz *= 0.72;
+          }
+        } else {
+          // Push clear of solid ramp side wall
+          const sideSign = lat >= 0 ? 1 : -1;
+          const push = Math.max(0.08, effHalfW - Math.abs(lat) + 0.12);
+          posX += ramp.right.x * sideSign * push;
+          posZ += ramp.right.z * sideSign * push;
+          const vn = vx * ramp.right.x + vz * ramp.right.z;
+          if (vn * sideSign < 0) {
+            vx -= ramp.right.x * vn * 1.2;
+            vz -= ramp.right.z * vn * 1.2;
+            vx *= 0.85;
+            vz *= 0.85;
+          }
+        }
+        forwardSpeed = vx * vFwdX + vz * vFwdZ;
+        lateralSpeed = vx * vRgtX + vz * vRgtZ;
+        continue;
+      }
+    }
+
+    // 2. Clean front ramp climbing & launch
+    if (along >= -0.35 && along <= ramp.length + 0.45 && insideDeckLat && airHeight <= rampY + 0.55) {
+      activeRampFloorY = Math.max(activeRampFloorY, rampY);
+      const nextAlong = Math.min(ramp.length, clampedAlong + 0.5);
+      const nextRampY = computeRampDeckHeight(nextAlong, ramp.length, ramp.height);
+      const dStep = Math.max(0.08, nextAlong - clampedAlong);
+      const deckSlope = Math.min(0.45, Math.atan2(Math.max(0, nextRampY - rampY), dStep));
+      rampSlopePitch = Math.max(rampSlopePitch, deckSlope);
+
+      if (airHeight < rampY) {
+        airHeight = rampY;
+      }
+      if (along < ramp.length - 1.0 && forwardSpeed > 12) {
+        verticalVel = Math.max(verticalVel, Math.max(0, forwardSpeed) * Math.tan(deckSlope) * 0.55);
+      } else if (along >= ramp.length - 1.0 && forwardSpeed > 14 && verticalVel <= 2.5) {
+        airHeight = Math.max(airHeight, rampY);
+        if (inp.allowLipLaunch) {
+          const launchV = computeRampLaunchVerticalVel({
+            forwardSpeedMs: forwardSpeed,
+            launchAngleRad: ramp.launchAngle,
+            nosActive: inp.nosActive,
+          });
+          verticalVel = Math.max(verticalVel, launchV);
+          lipLaunched = true;
+        } else {
+          verticalVel = Math.max(verticalVel, Math.min(7.2, Math.max(3.5, forwardSpeed * Math.tan(ramp.launchAngle) * 0.52)));
+          lipLaunched = true;
+        }
+      }
+    }
+  }
+
+  return {
+    posX,
+    posZ,
+    airHeight,
+    verticalVel,
+    forwardSpeed,
+    lateralSpeed,
+    activeRampFloorY,
+    rampSlopePitch,
+    lipLaunched,
+    sideOrBackWallHit,
+  };
+}
+
+export interface OvertakeTrackerState {
+  lastPosition: number;
+  cooldownSec: number;
+  totalOvertakes: number;
+}
+
+export function createOvertakeTrackerState(startPosition = 4): OvertakeTrackerState {
+  return {
+    lastPosition: startPosition,
+    cooldownSec: 0,
+    totalOvertakes: 0,
+  };
+}
+
+export interface OvertakeEventResult {
+  triggered: boolean;
+  passedCount: number;
+  newPosition: number;
+  nosBonus: number;
+  baseBounty: number;
+}
+
+/**
+ * Tracks position climbs during active racing after the opening launch scramble window,
+ * firing overtake momentum bonuses with anti-oscillation cooldown protection.
+ */
+export function stepOvertakeTracker(
+  state: OvertakeTrackerState,
+  currentPosition: number,
+  raceElapsedMs: number,
+  forwardSpeedMs: number,
+  dt: number,
+): OvertakeEventResult {
+  const safeDt = Math.max(0, dt);
+  if (state.cooldownSec > 0) {
+    state.cooldownSec = Math.max(0, state.cooldownSec - safeDt);
+  }
+  const safePos = Math.max(1, Math.round(currentPosition));
+
+  // Ignore the initial grid launch scramble window (< 2.2s)
+  if (raceElapsedMs < 2200) {
+    state.lastPosition = safePos;
+    return { triggered: false, passedCount: 0, newPosition: safePos, nosBonus: 0, baseBounty: 0 };
+  }
+
+  if (safePos < state.lastPosition) {
+    const passed = state.lastPosition - safePos;
+    state.lastPosition = safePos;
+    if (state.cooldownSec <= 0 && forwardSpeedMs >= 16) {
+      state.cooldownSec = 1.85;
+      state.totalOvertakes += passed;
+      return {
+        triggered: true,
+        passedCount: passed,
+        newPosition: safePos,
+        nosBonus: Math.min(18, 8 * passed),
+        baseBounty: 350 * passed + (safePos === 1 ? 250 : 0),
+      };
+    }
+    return { triggered: false, passedCount: 0, newPosition: safePos, nosBonus: 0, baseBounty: 0 };
+  }
+
+  if (safePos > state.lastPosition) {
+    state.lastPosition = safePos;
+  }
+
+  return { triggered: false, passedCount: 0, newPosition: safePos, nosBonus: 0, baseBounty: 0 };
+}
+
+export interface SectorSplitState {
+  nextSectorIdx: number; // 0, 1, 2
+  sectorStartMs: number;
+  bestSectorMs: [number, number, number];
+  lastDeltaMs: number | null;
+}
+
+export function createSectorSplitState(): SectorSplitState {
+  return {
+    nextSectorIdx: 0,
+    sectorStartMs: 0,
+    bestSectorMs: [0, 0, 0],
+    lastDeltaMs: null,
+  };
+}
+
+export interface SectorSplitResult {
+  completedSector: number | null; // 1 | 2 | 3
+  sectorTimeMs: number;
+  deltaMs: number | null;
+  isPersonalBest: boolean;
+}
+
+/**
+ * Evaluates 3-sector lap split checkpoints (33.3%, 66.6%, lap finish) for live pace feedback.
+ */
+export function stepSectorSplit(
+  state: SectorSplitState,
+  lapProgress: number,
+  lapCompleted: boolean,
+  raceElapsedMs: number,
+): SectorSplitResult {
+  const safeTime = Math.max(0, raceElapsedMs);
+  let completedIdx: number | null = null;
+
+  if (lapCompleted) {
+    completedIdx = 2;
+  } else if (state.nextSectorIdx === 0 && lapProgress >= 0.333) {
+    completedIdx = 0;
+  } else if (state.nextSectorIdx === 1 && lapProgress >= 0.666) {
+    completedIdx = 1;
+  }
+
+  if (completedIdx === null) {
+    return { completedSector: null, sectorTimeMs: 0, deltaMs: null, isPersonalBest: false };
+  }
+
+  const sectorTimeMs = Math.max(1, Math.round(safeTime - state.sectorStartMs));
+  state.sectorStartMs = safeTime;
+  state.nextSectorIdx = completedIdx === 2 ? 0 : completedIdx + 1;
+
+  // Ignore implausibly short crossings (< 1.5s)
+  if (sectorTimeMs < 1500) {
+    return { completedSector: null, sectorTimeMs: 0, deltaMs: null, isPersonalBest: false };
+  }
+
+  const prevBest = state.bestSectorMs[completedIdx];
+  if (prevBest === 0) {
+    state.bestSectorMs[completedIdx] = sectorTimeMs;
+    state.lastDeltaMs = 0;
+    return { completedSector: completedIdx + 1, sectorTimeMs, deltaMs: null, isPersonalBest: true };
+  }
+
+  const deltaMs = sectorTimeMs - prevBest;
+  const isPersonalBest = sectorTimeMs < prevBest;
+  if (isPersonalBest) {
+    state.bestSectorMs[completedIdx] = sectorTimeMs;
+  }
+  state.lastDeltaMs = deltaMs;
+  return {
+    completedSector: completedIdx + 1,
+    sectorTimeMs,
+    deltaMs,
+    isPersonalBest,
+  };
+}
+
+export interface RearThreatCandidate {
+  kind: 'rival' | 'cop' | 'rhino';
+  name: string;
+  dx: number;
+  dz: number;
+  vx: number;
+  vz: number;
+}
+
+export interface RearThreatResult {
+  kind: 'rival' | 'cop' | 'rhino';
+  name: string;
+  distanceM: number;
+  side: 'left' | 'center' | 'right';
+  closing: boolean;
+}
+
+/**
+ * Evaluates closest closing rival or police threat behind/flanking the player for HUD battle awareness.
+ */
+export function selectNearestRearThreat(
+  playerFwdX: number,
+  playerFwdZ: number,
+  playerRightX: number,
+  playerRightZ: number,
+  playerVx: number,
+  playerVz: number,
+  candidates: readonly RearThreatCandidate[],
+): RearThreatResult | null {
+  let bestScore = Infinity;
+  let best: RearThreatResult | null = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const fwd = c.dx * playerFwdX + c.dz * playerFwdZ;
+    // Behind or alongside (-28m behind up to +2m alongside)
+    if (fwd > 2.2 || fwd < -28) continue;
+    const lat = c.dx * playerRightX + c.dz * playerRightZ;
+    if (Math.abs(lat) > 9.5) continue;
+
+    const dist = Math.hypot(c.dx, c.dz);
+    const closingSpeed = (c.vx - playerVx) * playerFwdX + (c.vz - playerVz) * playerFwdZ;
+    const closing = closingSpeed > 1.6 || dist < 13;
+    if (!closing) continue;
+
+    const priorityBias = c.kind === 'rhino' ? 0.65 : c.kind === 'cop' ? 0.8 : 0.92;
+    const score = dist * priorityBias;
+    if (score < bestScore) {
+      bestScore = score;
+      best = {
+        kind: c.kind,
+        name: c.name,
+        distanceM: Math.max(1, Math.round(dist)),
+        side: lat < -1.35 ? 'left' : lat > 1.35 ? 'right' : 'center',
+        closing: closingSpeed > 1.6,
+      };
+    }
+  }
+
+  return best;
+}
+
+export function stepHitstopTimer(timerSec: number, rawDt: number): { frozen: boolean; nextTimerSec: number } {
+  if (timerSec <= 0) return { frozen: false, nextTimerSec: 0 };
+  const next = Math.max(0, timerSec - Math.max(0, rawDt));
+  return { frozen: true, nextTimerSec: next };
+}
+
+export interface NosIgnitionSurgeResult {
+  speedKickMs: number;
+  shockwaveScale: number;
+  redlineBonus: boolean;
+}
+
+/**
+ * Grants an extra punchy surge & shockwave pulse when igniting Nitrous cleanly at high RPM.
+ */
+export function evaluateNosIgnitionSurge(
+  rpm: number,
+  gear: number,
+  forwardSpeedMs: number,
+): NosIgnitionSurgeResult {
+  const safeRpm = Number.isFinite(rpm) ? Math.max(0, Math.min(1, rpm)) : 0;
+  const redlineBonus = safeRpm >= 0.78 && gear >= 1;
+  if (forwardSpeedMs < 8) {
+    return { speedKickMs: 1.4, shockwaveScale: 0.9, redlineBonus: false };
+  }
+  return {
+    speedKickMs: redlineBonus ? 3.8 : 2.1,
+    shockwaveScale: redlineBonus ? 1.25 : 0.95,
+    redlineBonus,
+  };
+}
+
+export interface DifficultyChallengeRules {
+  rewindsAllowed: number;
+  passiveNosRegenScale: number;
+  wallScrubLight: number;
+  wallScrubMedium: number;
+  wallScrubHeavy: number;
+  wallGrindDragPerSec: number;
+  wallImpactThresholdMps: number;
+  playerDamageMult: number;
+  damageDragMax: number;
+  alignmentPullMax: number;
+  totaledDamageThreshold: number | null;
+  oncomingTrafficFraction: number;
+  trafficDensityMult: number;
+  bustRateMult: number;
+  patrolDetectBonusM: number;
+}
+
+const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallengeRules> = {
+  Easy: {
+    rewindsAllowed: 3,
+    passiveNosRegenScale: 1.0,
+    wallScrubLight: 0.985,
+    wallScrubMedium: 0.86,
+    wallScrubHeavy: 0.68,
+    wallGrindDragPerSec: 0.12,
+    wallImpactThresholdMps: 16.5,
+    playerDamageMult: 0.50,
+    damageDragMax: 0.10,
+    alignmentPullMax: 0.0,
+    totaledDamageThreshold: null,
+    oncomingTrafficFraction: 0.0,
+    trafficDensityMult: 1.0,
+    bustRateMult: 1.0,
+    patrolDetectBonusM: 0,
+  },
+  Medium: {
+    rewindsAllowed: 3,
+    passiveNosRegenScale: 0.85,
+    wallScrubLight: 0.96,
+    wallScrubMedium: 0.82,
+    wallScrubHeavy: 0.62,
+    wallGrindDragPerSec: 0.24,
+    wallImpactThresholdMps: 14.5,
+    playerDamageMult: 0.72,
+    damageDragMax: 0.15,
+    alignmentPullMax: 0.014,
+    totaledDamageThreshold: null,
+    oncomingTrafficFraction: 0.24,
+    trafficDensityMult: 1.15,
+    bustRateMult: 1.15,
+    patrolDetectBonusM: 10,
+  },
+  Hard: {
+    rewindsAllowed: 1,
+    passiveNosRegenScale: 0.42,
+    wallScrubLight: 0.915,
+    wallScrubMedium: 0.76,
+    wallScrubHeavy: 0.54,
+    wallGrindDragPerSec: 0.42,
+    wallImpactThresholdMps: 11.5,
+    playerDamageMult: 1.05,
+    damageDragMax: 0.25,
+    alignmentPullMax: 0.032,
+    totaledDamageThreshold: 1.05,
+    oncomingTrafficFraction: 0.40,
+    trafficDensityMult: 1.35,
+    bustRateMult: 1.42,
+    patrolDetectBonusM: 25,
+  },
+  Expert: {
+    rewindsAllowed: 0,
+    passiveNosRegenScale: 0.22,
+    wallScrubLight: 0.88,
+    wallScrubMedium: 0.70,
+    wallScrubHeavy: 0.46,
+    wallGrindDragPerSec: 0.56,
+    wallImpactThresholdMps: 9.5,
+    playerDamageMult: 1.28,
+    damageDragMax: 0.30,
+    alignmentPullMax: 0.048,
+    totaledDamageThreshold: 0.98,
+    oncomingTrafficFraction: 0.50,
+    trafficDensityMult: 1.50,
+    bustRateMult: 1.72,
+    patrolDetectBonusM: 40,
+  },
+};
+
+export function getDifficultyChallengeRules(difficulty: TrackDifficulty): DifficultyChallengeRules {
+  return CHALLENGE_RULES_BY_DIFFICULTY[difficulty];
+}
+
+
+
 
 

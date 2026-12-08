@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
@@ -31,13 +31,18 @@ import {
 import { AI_PERSONALITY_TRAITS } from '../config/aiConfig';
 import { SURFACE_MODIFIERS } from '../config/physicsConfig';
 import {
+  CAMERA_MODE_ORDER,
+  CAMERA_MODE_SPECS,
   ControlBindings,
   formatKeyCode,
+  FpsMode,
   getDefaultControlBindings,
   TouchControlsMode,
 } from '../config/settingsConfig';
 import { formatCurrency, formatTimeMs } from '../data/gameData';
-import { RaceMode, RaceTelemetry } from '../types/game';
+import { CameraMode, RaceMode, RaceTelemetry } from '../types/game';
+
+type TouchActionKey = 'throttle' | 'brake' | 'left' | 'right' | 'nitrous' | 'speedbreaker' | 'handbrake';
 
 interface Props {
   telemetry: RaceTelemetry;
@@ -49,8 +54,12 @@ interface Props {
   aiDebugOpen?: boolean;
   tuningOpen?: boolean;
   aeLookEnabled?: boolean;
+  fpsMode?: FpsMode;
+  cameraMode?: CameraMode;
   touchControlsMode?: TouchControlsMode;
   controlBindings?: ControlBindings;
+  onChangeFpsMode?: (fps: FpsMode) => void;
+  onChangeCameraMode?: (mode: CameraMode) => void;
   onToggleAeLook?: () => void;
   onToggleTuning?: () => void;
   onToggleDebug?: () => void;
@@ -66,10 +75,10 @@ interface Props {
   onPause: () => void;
   onSkipIntro?: () => void;
   onFinishFreeroam?: () => void;
-  onTouchInput: (key: 'throttle' | 'brake' | 'left' | 'right' | 'nitrous' | 'speedbreaker' | 'handbrake', down: boolean) => void;
+  onTouchInput: (key: TouchActionKey, down: boolean) => void;
 }
 
-export const RaceHUD: React.FC<Props> = ({
+export const RaceHUD: React.FC<Props> = React.memo(({
   telemetry,
   mode,
   outroModalOpen = false,
@@ -79,8 +88,12 @@ export const RaceHUD: React.FC<Props> = ({
   aiDebugOpen = false,
   tuningOpen = false,
   aeLookEnabled = false,
+  fpsMode = 60,
+  cameraMode,
   touchControlsMode = 'auto',
   controlBindings,
+  onChangeFpsMode,
+  onChangeCameraMode,
   onToggleAeLook,
   onToggleTuning,
   onToggleDebug,
@@ -101,7 +114,135 @@ export const RaceHUD: React.FC<Props> = ({
   const keys = controlBindings ?? getDefaultControlBindings(aeLookEnabled);
   const [hudMinimal, setHudMinimal] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [opponentsCollapsed, setOpponentsCollapsed] = useState(false);
+  const [opponentsCollapsed, setOpponentsCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 || window.innerHeight < 540 : false,
+  );
+  const [viewportFlags, setViewportFlags] = useState(() => {
+    if (typeof window === 'undefined') {
+      return { isTouch: false, isShort: false, isNarrowPortrait: false };
+    }
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
+    const isShort = window.innerHeight < 520;
+    const isNarrowPortrait = window.innerWidth < 640 && !isShort;
+    return {
+      isTouch: coarse || hasTouch || window.innerWidth < 768 || window.innerHeight < 540,
+      isShort,
+      isNarrowPortrait,
+    };
+  });
+  const activePointersRef = useRef<Map<number, TouchActionKey>>(new Map());
+  const [pressedActions, setPressedActions] = useState<Partial<Record<TouchActionKey, boolean>>>({});
+
+  const showTouchControls =
+    touchControlsMode === 'always' || (touchControlsMode === 'auto' && viewportFlags.isTouch);
+
+  const syncPressedVisuals = useCallback(() => {
+    const next: Partial<Record<TouchActionKey, boolean>> = {};
+    for (const action of activePointersRef.current.values()) {
+      next[action] = true;
+    }
+    setPressedActions(next);
+  }, []);
+
+  const releaseAllTouchInputs = useCallback(() => {
+    const actions = new Set(activePointersRef.current.values());
+    activePointersRef.current.clear();
+    actions.forEach((act) => onTouchInput(act, false));
+    setPressedActions({});
+  }, [onTouchInput]);
+
+  const handleTouchPointerDown = useCallback(
+    (action: TouchActionKey, e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore unsupported pointer capture
+      }
+      const prevAction = activePointersRef.current.get(e.pointerId);
+      if (prevAction && prevAction !== action) {
+        activePointersRef.current.delete(e.pointerId);
+        let stillHeld = false;
+        for (const v of activePointersRef.current.values()) {
+          if (v === prevAction) {
+            stillHeld = true;
+            break;
+          }
+        }
+        if (!stillHeld) onTouchInput(prevAction, false);
+      }
+      activePointersRef.current.set(e.pointerId, action);
+      onTouchInput(action, true);
+      syncPressedVisuals();
+    },
+    [onTouchInput, syncPressedVisuals],
+  );
+
+  const handleTouchPointerRelease = useCallback(
+    (action: TouchActionKey, e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      const mapped = activePointersRef.current.get(e.pointerId);
+      if (mapped !== undefined) {
+        activePointersRef.current.delete(e.pointerId);
+        let stillHeld = false;
+        for (const v of activePointersRef.current.values()) {
+          if (v === mapped) {
+            stillHeld = true;
+            break;
+          }
+        }
+        if (!stillHeld) onTouchInput(mapped, false);
+        syncPressedVisuals();
+      } else {
+        onTouchInput(action, false);
+      }
+    },
+    [onTouchInput, syncPressedVisuals],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const coarseMq = window.matchMedia?.('(pointer: coarse)');
+    const checkTouchViewport = () => {
+      const coarse = coarseMq ? coarseMq.matches : false;
+      const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
+      const isShort = window.innerHeight < 520;
+      const isNarrowPortrait = window.innerWidth < 640 && !isShort;
+      const isTouch = coarse || hasTouch || window.innerWidth < 768 || window.innerHeight < 540;
+      setViewportFlags({
+        isTouch,
+        isShort,
+        isNarrowPortrait,
+      });
+      if (isShort || isNarrowPortrait) {
+        setOpponentsCollapsed(true);
+      }
+    };
+    checkTouchViewport();
+    window.addEventListener('resize', checkTouchViewport);
+    coarseMq?.addEventListener?.('change', checkTouchViewport);
+    return () => {
+      window.removeEventListener('resize', checkTouchViewport);
+      coarseMq?.removeEventListener?.('change', checkTouchViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onBlurOrHide = () => {
+      if (document.hidden || document.visibilityState === 'hidden' || !document.hasFocus()) {
+        releaseAllTouchInputs();
+      }
+    };
+    window.addEventListener('blur', releaseAllTouchInputs);
+    document.addEventListener('visibilitychange', onBlurOrHide);
+    return () => {
+      window.removeEventListener('blur', releaseAllTouchInputs);
+      document.removeEventListener('visibilitychange', onBlurOrHide);
+      releaseAllTouchInputs();
+    };
+  }, [releaseAllTouchInputs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -178,9 +319,29 @@ export const RaceHUD: React.FC<Props> = ({
   const rpmRad = (rpmAngle * Math.PI) / 180;
   const nosDash = (telemetry.nitrous / 100) * 142;
 
-  const speedStreakOpacity = telemetry.isNitrousActive
-    ? 0.55
-    : Math.max(0, Math.min(0.45, (telemetry.speedKmh - 165) / 170));
+  const nosActiveVisual = telemetry.isNitrousActive || Boolean(telemetry.slingshotActive);
+  const speedStreakOpacity = nosActiveVisual
+    ? 0.62
+    : Math.max(0, Math.min(0.48, (telemetry.speedKmh - 165) / 165));
+
+  const speedRays = useMemo(() => {
+    const rays: { x1: number; y1: number; x2: number; y2: number; width: number; op: number }[] = [];
+    const count = 28;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (i % 2 === 0 ? 0.03 : -0.02);
+      const rIn = 398 + (i % 3) * 28;
+      const rOut = 590;
+      rays.push({
+        x1: 500 + Math.cos(ang) * rIn,
+        y1: 500 + Math.sin(ang) * rIn,
+        x2: 500 + Math.cos(ang) * rOut,
+        y2: 500 + Math.sin(ang) * rOut,
+        width: i % 4 === 0 ? 3.2 : 1.7,
+        op: i % 3 === 0 ? 0.78 : 0.45,
+      });
+    }
+    return rays;
+  }, []);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 select-none overflow-hidden">
@@ -201,17 +362,38 @@ export const RaceHUD: React.FC<Props> = ({
         </>
       )}
 
-      {/* High-Speed / Nitrous Peripheral Speed Streaks */}
+      {/* High-Speed / Nitrous / Slingshot Perimeter Radial Speed Lines */}
       {speedStreakOpacity > 0.02 && (
         <div
           className="fixed inset-0 pointer-events-none"
           style={{
             opacity: speedStreakOpacity,
-            background: telemetry.isNitrousActive
-              ? 'radial-gradient(circle at center, transparent 52%, rgba(6, 182, 212, 0.35) 100%)'
-              : 'radial-gradient(circle at center, transparent 58%, rgba(245, 158, 11, 0.22) 100%)',
+            background: nosActiveVisual
+              ? 'radial-gradient(circle at center, transparent 54%, rgba(6, 182, 212, 0.34) 100%)'
+              : 'radial-gradient(circle at center, transparent 60%, rgba(245, 158, 11, 0.22) 100%)',
           }}
-        />
+        >
+          <svg
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            className="w-full h-full nfs-speed-rays"
+            aria-hidden="true"
+          >
+            {speedRays.map((ray, idx) => (
+              <line
+                key={idx}
+                x1={ray.x1}
+                y1={ray.y1}
+                x2={ray.x2}
+                y2={ray.y2}
+                stroke={nosActiveVisual ? '#38BDF8' : '#FDE68A'}
+                strokeWidth={ray.width}
+                strokeOpacity={ray.op}
+                strokeLinecap="round"
+              />
+            ))}
+          </svg>
+        </div>
       )}
 
       {/* Active Police Pursuit Edge Vignette */}
@@ -265,7 +447,7 @@ export const RaceHUD: React.FC<Props> = ({
               <div className="max-w-2xl w-full nfs-chamfer nfs-carbon-bg border border-amber-400/50 border-l-4 border-l-amber-400 px-5 py-4 shadow-2xl nfs-anim-stamp">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                   <div className="flex items-center gap-2 text-[11px] font-mono-tabular uppercase tracking-widest text-amber-400 font-bold">
-                    <span className="inline-block w-2 h-2 bg-amber-400 animate-pulse" />
+                    <span className="inline-block w-2 h-2 bg-amber-400" />
                     <Target className="w-3.5 h-3.5 text-amber-400" />
                     <span>{telemetry.objectiveBadge}</span>
                   </div>
@@ -394,11 +576,15 @@ export const RaceHUD: React.FC<Props> = ({
 
       {/* Top Row (Hidden cleanly during cinema intro/outro for dramatic full-bleed 3D shots) */}
       {telemetry.cinematicPhase !== 'intro' && telemetry.cinematicPhase !== 'outro' && (
-      <div className="relative flex items-start justify-between p-3 sm:p-4 gap-3">
-        <div className="flex items-start gap-2.5">
+      <div className="relative flex items-start justify-between p-2 sm:p-4 gap-2 sm:gap-3">
+        <div className="flex items-start gap-1.5 sm:gap-2.5 min-w-0">
         {!hudMinimal ? (
         <>
-          <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 nfs-chamfer nfs-carbon-bg border border-white/18 border-t-2 border-t-amber-400 p-1">
+          <div
+            className={`shrink-0 nfs-chamfer nfs-carbon-bg border border-white/18 border-t-2 border-t-amber-400 p-0.5 sm:p-1 ${
+              viewportFlags.isShort ? 'w-14 h-14' : 'w-14 h-14 sm:w-24 sm:h-24 md:w-28 md:h-28'
+            }`}
+          >
             <svg viewBox="0 0 128 128" className="w-full h-full">
               {minimapData.pathD && (
                 <path
@@ -461,19 +647,38 @@ export const RaceHUD: React.FC<Props> = ({
             </svg>
           </div>
 
-          <div className="flex flex-col gap-1.5 max-w-[238px]">
-          <div className="nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 border-l-amber-400 px-3 py-2 space-y-1">
+          <div
+            className={`flex flex-col gap-1 sm:gap-1.5 min-w-0 ${
+              viewportFlags.isShort ? 'max-w-[168px]' : 'max-w-[152px] sm:max-w-[238px]'
+            }`}
+          >
+          <div className="nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 border-l-amber-400 px-2 py-1.5 sm:px-3 sm:py-2 space-y-0.5 sm:space-y-1">
             {telemetry.activeMissionTitle ? (
               <div className="border-b border-white/10 pb-1 space-y-0.5">
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1">
                   <div className="text-[10px] font-display font-bold uppercase tracking-wider text-amber-400 truncate">
                     {telemetry.activeMissionTitle}
                   </div>
-                  {telemetry.activeMissionModeTag && (
-                    <span className="px-1 py-0.5 bg-amber-400/20 text-amber-300 text-[8px] font-mono-tabular font-bold uppercase shrink-0">
-                      {telemetry.activeMissionModeTag}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {telemetry.activeMissionModeTag && (
+                      <span className="px-1 py-0.5 bg-amber-400/20 text-amber-300 text-[8px] font-mono-tabular font-bold uppercase">
+                        {telemetry.activeMissionModeTag}
+                      </span>
+                    )}
+                    {telemetry.aiDifficulty && (
+                      <span
+                        className={`px-1 py-0.5 text-[8px] font-mono-tabular font-bold uppercase border ${
+                          telemetry.aiDifficulty === 'Expert'
+                            ? 'bg-red-500/20 border-red-500/60 text-red-300'
+                            : telemetry.aiDifficulty === 'Hard'
+                              ? 'bg-orange-500/20 border-orange-400/60 text-orange-300'
+                              : 'bg-white/8 border-white/15 text-slate-300'
+                        }`}
+                      >
+                        {telemetry.aiDifficulty}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {telemetry.missionChecklist.length > 0 ? (
                   <div className="space-y-0.5">
@@ -503,9 +708,24 @@ export const RaceHUD: React.FC<Props> = ({
               </div>
             ) : (
               <div className="border-b border-white/10 pb-1 space-y-0.5">
-                <div className="flex items-center gap-1 text-[9px] font-mono-tabular font-bold uppercase tracking-wider text-amber-400">
-                  <Target className="w-2.5 h-2.5 shrink-0" />
-                  <span className="truncate">{telemetry.objectiveBadge}</span>
+                <div className="flex items-center justify-between gap-1 text-[9px] font-mono-tabular font-bold uppercase tracking-wider text-amber-400">
+                  <span className="flex items-center gap-1 min-w-0">
+                    <Target className="w-2.5 h-2.5 shrink-0" />
+                    <span className="truncate">{telemetry.objectiveBadge}</span>
+                  </span>
+                  {telemetry.aiDifficulty && (
+                    <span
+                      className={`px-1 py-0.2 text-[8px] font-mono-tabular font-bold uppercase shrink-0 border ${
+                        telemetry.aiDifficulty === 'Expert'
+                          ? 'bg-red-500/20 border-red-500/60 text-red-300'
+                          : telemetry.aiDifficulty === 'Hard'
+                            ? 'bg-orange-500/20 border-orange-400/60 text-orange-300'
+                            : 'bg-white/8 border-white/15 text-slate-300'
+                      }`}
+                    >
+                      {telemetry.aiDifficulty}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[10px] text-slate-100 leading-tight line-clamp-2">
                   {telemetry.objectiveHeadline}
@@ -640,25 +860,50 @@ export const RaceHUD: React.FC<Props> = ({
                 </div>
               </>
             )}
-            {((telemetry.damagePercent ?? 0) > 0 || telemetry.shortcutsTaken > 0) && (
-              <div className="text-[9px] font-mono-tabular flex items-center gap-2 pt-0.5">
+            {((telemetry.damagePercent ?? 0) > 0 ||
+              telemetry.shortcutsTaken > 0 ||
+              (telemetry.overtakesCount ?? 0) > 0 ||
+              (telemetry.lastSectorDeltaMs !== null &&
+                telemetry.lastSectorDeltaMs !== undefined &&
+                telemetry.lastSectorDeltaMs !== 0)) && (
+              <div className="text-[9px] font-mono-tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5">
                 {telemetry.shortcutsTaken > 0 && (
                   <span className="text-emerald-400 font-bold">SHORTCUTS {telemetry.shortcutsTaken}</span>
                 )}
+                {(telemetry.overtakesCount ?? 0) > 0 && (
+                  <span className="text-cyan-300 font-bold">PASSES {telemetry.overtakesCount}</span>
+                )}
+                {telemetry.lastSectorDeltaMs !== null &&
+                  telemetry.lastSectorDeltaMs !== undefined &&
+                  telemetry.lastSectorDeltaMs !== 0 && (
+                    <span
+                      className={`font-bold ${
+                        telemetry.lastSectorDeltaMs < 0 ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      SEC {telemetry.lastSectorDeltaMs < 0 ? '-' : '+'}
+                      {(Math.abs(telemetry.lastSectorDeltaMs) / 1000).toFixed(2)}S
+                    </span>
+                  )}
                 {(telemetry.damagePercent ?? 0) > 0 && (
                   <span
                     className={`inline-flex items-center gap-1 font-bold ${
-                      (telemetry.damagePercent ?? 0) >= 60 ? 'text-red-400' : 'text-amber-300'
+                      (telemetry.damagePercent ?? 0) >= 65 ? 'text-red-400' : 'text-amber-300'
                     }`}
                   >
                     <Wrench className="w-2.5 h-2.5 inline" /> DMG {telemetry.damagePercent}%
+                    {(telemetry.damagePercent ?? 0) >= 65 &&
+                      (telemetry.aiDifficulty === 'Hard' || telemetry.aiDifficulty === 'Expert') &&
+                      ' · CRITICAL'}
                   </span>
                 )}
               </div>
             )}
           </div>
-          {telemetry.opponents && telemetry.opponents.length > 0 && (
-            <div className="pointer-events-auto nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 border-l-cyan-400 px-2.5 py-1.5 space-y-1">
+          {telemetry.opponents &&
+            telemetry.opponents.length > 0 &&
+            !(telemetry.countdown > 0 && (viewportFlags.isNarrowPortrait || viewportFlags.isShort)) && (
+            <div className="pointer-events-auto nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 border-l-cyan-400 px-2 py-1 sm:px-2.5 sm:py-1.5 space-y-1">
               <button
                 type="button"
                 aria-expanded={!opponentsCollapsed}
@@ -776,7 +1021,7 @@ export const RaceHUD: React.FC<Props> = ({
             </span>
           </div>
         )}
-          {showDebug && telemetry.devTelemetry && (
+          {showDebug && telemetry.countdown <= 0 && telemetry.devTelemetry && (
             <div className="nfs-chamfer nfs-carbon-bg border border-cyan-400/45 border-l-4 border-l-cyan-400 px-3.5 py-2.5 w-[310px] space-y-2 text-[10px] font-mono-tabular">
               <div className="flex items-center justify-between border-b border-white/10 pb-1">
                 <span className="font-display font-bold uppercase tracking-wider text-cyan-300 text-[11px]">
@@ -788,7 +1033,10 @@ export const RaceHUD: React.FC<Props> = ({
               </div>
               <div className="grid grid-cols-3 gap-x-2 gap-y-1 text-slate-200">
                 <div>
-                  FPS <span className="text-white font-bold">{telemetry.devTelemetry.fps}</span>
+                  FPS{' '}
+                  <span className="text-white font-bold">
+                    {telemetry.devTelemetry.fps}/{telemetry.targetFps ?? fpsMode}
+                  </span>
                 </div>
                 <div>
                   FRM <span className="text-white font-bold">{telemetry.devTelemetry.frameMs.toFixed(1)}ms</span>
@@ -832,7 +1080,7 @@ export const RaceHUD: React.FC<Props> = ({
               </div>
             </div>
           )}
-          {aiDebugOpen && telemetry.aiDebugEntries && telemetry.aiDebugEntries.length > 0 && (
+          {aiDebugOpen && telemetry.countdown <= 0 && telemetry.aiDebugEntries && telemetry.aiDebugEntries.length > 0 && (
             <div className="nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-l-4 border-l-amber-400 px-3.5 py-2.5 w-[350px] space-y-1.5 text-[10px] font-mono-tabular">
               <div className="flex items-center justify-between border-b border-white/10 pb-1">
                 <span className="font-display font-bold uppercase tracking-wider text-amber-300 text-[11px]">
@@ -885,6 +1133,9 @@ export const RaceHUD: React.FC<Props> = ({
                         </span>
                         <span className="text-cyan-300">SKL {ai.skill.toFixed(2)}</span>
                         <span className="text-emerald-300">RUB x{ai.adaptiveMult.toFixed(2)}</span>
+                        {ai.dynamicScale !== undefined && (
+                          <span className="text-amber-300">DYN x{ai.dynamicScale.toFixed(2)}</span>
+                        )}
                         <span className="text-slate-400">MIS {ai.mistakes}</span>
                         <span className={ai.gapMeters >= 0 ? 'text-amber-300' : 'text-sky-300'}>
                           GAP {ai.gapMeters >= 0 ? `+${ai.gapMeters}m` : `${ai.gapMeters}m`}
@@ -899,11 +1150,11 @@ export const RaceHUD: React.FC<Props> = ({
         </div>
 
         {/* Top-Right: Pursuit Status, Police Scanner & Utility Buttons */}
-        <div className="flex items-start gap-2.5">
-          <div className="flex flex-col items-end gap-2">
+        <div className="flex flex-col-reverse sm:flex-row items-end sm:items-start gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex flex-col items-end gap-1.5 sm:gap-2">
             {telemetry.pursuitState !== 'none' && (
               <div
-                className={`nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 px-4 py-2.5 min-w-[224px] space-y-1.5 ${
+                className={`nfs-chamfer nfs-carbon-bg border border-white/15 border-l-4 px-2.5 py-1.5 sm:px-4 sm:py-2.5 min-w-[168px] sm:min-w-[224px] space-y-1 sm:space-y-1.5 ${
                   telemetry.pursuitState === 'cooldown' || telemetry.pursuitState === 'evaded'
                     ? 'border-l-emerald-400'
                     : 'border-l-red-500'
@@ -1009,7 +1260,7 @@ export const RaceHUD: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="pointer-events-auto relative flex items-center gap-1.5">
+          <div className="pointer-events-auto relative flex items-center gap-1 sm:gap-1.5 shrink-0">
             {mode === 'freeroam' && onFinishFreeroam && (
               <button
                 type="button"
@@ -1019,10 +1270,11 @@ export const RaceHUD: React.FC<Props> = ({
                 }}
                 title="Bank Bounty & Finish Run"
                 aria-label="Bank Bounty and Finish Run"
-                className="px-2.5 py-2 nfs-chamfer-sm bg-amber-400 hover:bg-amber-300 text-black font-display font-bold uppercase tracking-wider text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-2 py-1.5 sm:px-2.5 sm:py-2 nfs-chamfer-sm bg-amber-400 hover:bg-amber-300 text-black font-display font-bold uppercase tracking-wider text-[11px] sm:text-xs flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer"
               >
                 <Flag className="w-3.5 h-3.5" />
-                <span>Bank Run</span>
+                <span className="hidden sm:inline">Bank Run</span>
+                <span className="sm:hidden">Bank</span>
               </button>
             )}
             {onRewind && (
@@ -1038,7 +1290,7 @@ export const RaceHUD: React.FC<Props> = ({
                 }
                 title={`Rewind 2.75s (${formatKeyCode(keys.rewind.primary)})`}
                 aria-label="Rewind"
-                className="px-2.5 py-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-cyan-300 hover:border-cyan-400/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono-tabular font-bold"
+                className="px-2 py-1.5 sm:px-2.5 sm:py-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-cyan-300 hover:border-cyan-400/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-mono-tabular font-bold"
               >
                 <History className="w-3.5 h-3.5" />
                 <span>{telemetry.rewindUnlimited ? '∞' : telemetry.rewindsLeft ?? 0}</span>
@@ -1050,11 +1302,14 @@ export const RaceHUD: React.FC<Props> = ({
                 e.currentTarget.blur();
                 onCycleCamera();
               }}
-              title={`Switch Camera (${formatKeyCode(keys.cycleCamera.primary)})`}
+              title={`Switch Camera (${formatKeyCode(keys.cycleCamera.primary)}) · Current: ${CAMERA_MODE_SPECS[telemetry.cameraMode ?? cameraMode ?? 'chase_far'].label}`}
               aria-label="Switch Camera"
-              className="p-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer"
+              className="px-2 py-1.5 sm:px-2.5 sm:py-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer flex items-center gap-1"
             >
-              <Camera className="w-4 h-4" />
+              <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span className="text-[10px] font-mono-tabular font-bold text-amber-300">
+                {CAMERA_MODE_SPECS[telemetry.cameraMode ?? cameraMode ?? 'chase_far'].shortLabel}
+              </span>
             </button>
             <button
               type="button"
@@ -1064,7 +1319,7 @@ export const RaceHUD: React.FC<Props> = ({
               }}
               title={`Next Music Track (${formatKeyCode(keys.nextMusicTrack.primary)})`}
               aria-label="Next Music Track"
-              className="p-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer"
+              className="hidden sm:inline-flex p-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer"
             >
               <SkipForward className="w-4 h-4" />
             </button>
@@ -1077,7 +1332,7 @@ export const RaceHUD: React.FC<Props> = ({
               }}
               title={hudMinimal ? 'Show Full HUD (H)' : 'Clean HUD (H)'}
               aria-label={hudMinimal ? 'Show Full HUD' : 'Clean HUD'}
-              className={`p-2 nfs-chamfer-sm nfs-carbon-bg border transition-colors cursor-pointer ${
+              className={`hidden sm:inline-flex p-2 nfs-chamfer-sm nfs-carbon-bg border transition-colors cursor-pointer ${
                 hudMinimal
                   ? 'border-amber-400 text-amber-300'
                   : 'border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60'
@@ -1094,7 +1349,7 @@ export const RaceHUD: React.FC<Props> = ({
               title="Race Tools & Audio"
               aria-label="Race Tools and Audio"
               aria-expanded={toolsOpen}
-              className={`p-2 nfs-chamfer-sm nfs-carbon-bg border transition-colors cursor-pointer ${
+              className={`p-1.5 sm:p-2 nfs-chamfer-sm nfs-carbon-bg border transition-colors cursor-pointer ${
                 toolsOpen
                   ? 'border-amber-400 text-amber-400'
                   : 'border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60'
@@ -1110,7 +1365,7 @@ export const RaceHUD: React.FC<Props> = ({
               }}
               title="Pause (Esc)"
               aria-label="Pause Race"
-              className="p-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer"
+              className="p-1.5 sm:p-2 nfs-chamfer-sm nfs-carbon-bg border border-white/18 text-slate-200 hover:text-amber-400 hover:border-amber-400/60 transition-colors cursor-pointer"
             >
               <Pause className="w-4 h-4" />
             </button>
@@ -1197,6 +1452,28 @@ export const RaceHUD: React.FC<Props> = ({
                   type="button"
                   onClick={(e) => {
                     e.currentTarget.blur();
+                    onSkipTrack();
+                  }}
+                  className="sm:hidden w-full px-2.5 py-1.5 text-left text-slate-200 hover:bg-white/10 hover:text-amber-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2"><SkipForward className="w-3.5 h-3.5" /> Next Track</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setHudMinimal((v) => !v);
+                    setToolsOpen(false);
+                  }}
+                  className="sm:hidden w-full px-2.5 py-1.5 text-left text-slate-200 hover:bg-white/10 hover:text-amber-300 flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">{hudMinimal ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />} Clean HUD</span>
+                  <span className="text-[10px] font-mono-tabular text-slate-400">{hudMinimal ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     onToggleMusicMute();
                   }}
                   className={`w-full px-2.5 py-1.5 text-left hover:bg-white/10 flex items-center justify-between cursor-pointer ${
@@ -1219,6 +1496,50 @@ export const RaceHUD: React.FC<Props> = ({
                   <span className="flex items-center gap-2">{muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />} Master Audio</span>
                   <span className="text-[10px] font-mono-tabular text-slate-400">{muted ? 'OFF' : 'ON'}</span>
                 </button>
+                {onChangeCameraMode && (
+                  <div className="px-2 py-1.5 space-y-1 border-t border-white/10 mt-0.5">
+                    <div className="text-[10px] font-mono-tabular text-slate-400 flex items-center justify-between">
+                      <span className="flex items-center gap-1"><Camera className="w-3 h-3 text-amber-400" /> CAMERA POV</span>
+                      <span>{formatKeyCode(keys.cycleCamera.primary)}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {CAMERA_MODE_ORDER.map((modeId) => {
+                        const spec = CAMERA_MODE_SPECS[modeId];
+                        const active = (telemetry.cameraMode ?? cameraMode ?? 'chase_far') === modeId;
+                        return (
+                          <button
+                            key={modeId}
+                            type="button"
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              onChangeCameraMode(modeId);
+                            }}
+                            className={`px-1 py-1 text-[10px] font-mono-tabular font-bold border text-center cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-amber-400 text-black border-amber-300'
+                                : 'bg-white/6 text-slate-300 border-white/12 hover:border-amber-400/60 hover:text-white'
+                            }`}
+                          >
+                            {spec.shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {onChangeFpsMode && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onChangeFpsMode(fpsMode === 60 ? 30 : 60);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left text-cyan-200 hover:bg-white/10 hover:text-cyan-100 flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2"><Activity className="w-3.5 h-3.5" /> Frame Rate</span>
+                    <span className="text-[10px] font-mono-tabular text-cyan-300 font-bold">{fpsMode} FPS</span>
+                  </button>
+                )}
                 {onOpenSettings && (
                   <button
                     type="button"
@@ -1242,29 +1563,39 @@ export const RaceHUD: React.FC<Props> = ({
       {/* Center-Top Countdown & Callouts */}
       {telemetry.cinematicPhase !== 'intro' && telemetry.cinematicPhase !== 'outro' && (
       <>
-      <div className="fixed top-14 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
+      <div
+        className={`fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none ${
+          viewportFlags.isShort
+            ? 'top-1'
+            : viewportFlags.isNarrowPortrait
+              ? 'top-36'
+              : 'top-14'
+        }`}
+      >
         {telemetry.countdown > 0 && (
           <div
             key={`cd-${telemetry.countdown}`}
-            className="font-display italic text-7xl font-bold text-amber-400 drop-shadow-[0_4px_16px_rgba(0,0,0,0.95)] tabular-nums nfs-anim-stamp"
+            className={`font-display italic font-bold text-amber-400 drop-shadow-[0_4px_16px_rgba(0,0,0,0.95)] tabular-nums nfs-anim-stamp ${
+              viewportFlags.isShort ? 'text-4xl' : 'text-6xl sm:text-7xl'
+            }`}
           >
             {telemetry.countdown}
           </div>
         )}
         {telemetry.wrongWay && (
-          <div className="px-5 py-1.5 nfs-chamfer-sm bg-red-600/95 border-l-4 border-white text-white font-display font-bold uppercase tracking-widest text-sm nfs-anim-stamp">
+          <div className="px-4 sm:px-5 py-1 sm:py-1.5 nfs-chamfer-sm bg-red-600/95 border-l-4 border-white text-white font-display font-bold uppercase tracking-widest text-xs sm:text-sm nfs-anim-stamp">
             WRONG WAY — TURN AROUND
           </div>
         )}
         {telemetry.spikedTimer > 0 && (
-          <div className="px-5 py-1.5 nfs-chamfer-sm bg-red-700/95 border border-red-300 border-l-4 text-white font-display font-bold uppercase tracking-wider text-sm font-mono-tabular">
+          <div className="px-4 sm:px-5 py-1 sm:py-1.5 nfs-chamfer-sm bg-red-700/95 border border-red-300 border-l-4 text-white font-display font-bold uppercase tracking-wider text-xs sm:text-sm font-mono-tabular">
             SPIKED TIRES · {telemetry.spikedTimer.toFixed(1)}S
           </div>
         )}
         {telemetry.callout && (
           <div
             key={`co-${telemetry.callout.id}`}
-            className={`px-4 py-1.5 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 font-display font-bold uppercase tracking-wider text-sm nfs-anim-slide-up ${
+            className={`px-3 sm:px-4 py-1 sm:py-1.5 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 font-display font-bold uppercase tracking-wider text-xs sm:text-sm nfs-anim-slide-up ${
               telemetry.callout.tone === 'red'
                 ? 'border-l-red-500 text-red-400'
                 : telemetry.callout.tone === 'cyan'
@@ -1278,7 +1609,7 @@ export const RaceHUD: React.FC<Props> = ({
           </div>
         )}
         {telemetry.upcomingShortcut && (
-          <div className="px-4 py-1 nfs-chamfer-sm nfs-carbon-bg border border-emerald-400/50 border-l-4 border-l-emerald-400 flex items-center gap-2.5 text-xs font-display font-bold uppercase tracking-wider text-emerald-300">
+          <div className="px-3 sm:px-4 py-1 nfs-chamfer-sm nfs-carbon-bg border border-emerald-400/50 border-l-4 border-l-emerald-400 flex items-center gap-2 text-[11px] sm:text-xs font-display font-bold uppercase tracking-wider text-emerald-300">
             <span className="text-amber-300">
               {telemetry.upcomingShortcut.distanceM === 0
                 ? telemetry.upcomingShortcut.side === 'left'
@@ -1288,28 +1619,36 @@ export const RaceHUD: React.FC<Props> = ({
                   ? `◀ KEEP LEFT · SHORTCUT IN ${telemetry.upcomingShortcut.distanceM}M`
                   : `SHORTCUT IN ${telemetry.upcomingShortcut.distanceM}M · KEEP RIGHT ▶`}
             </span>
-            <span className="text-white/80 font-mono-tabular text-[11px]">{telemetry.upcomingShortcut.label}</span>
+            <span className="text-white/80 font-mono-tabular text-[10px] sm:text-[11px]">{telemetry.upcomingShortcut.label}</span>
           </div>
         )}
       </div>
       {telemetry.countdown > 0 && (
-        <div className="fixed top-36 left-1/2 -translate-x-1/2 z-20 max-w-lg w-[92%] px-4 py-2.5 nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-l-4 border-l-amber-400 shadow-2xl pointer-events-none nfs-anim-slide-up">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-20 nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-l-4 border-l-amber-400 shadow-2xl pointer-events-none nfs-anim-slide-up ${
+            viewportFlags.isShort
+              ? 'top-14 w-[272px] px-3 py-1.5'
+              : viewportFlags.isNarrowPortrait
+                ? 'top-56 w-[92%] max-w-md px-3.5 py-2'
+                : 'top-36 max-w-lg w-[92%] px-4 py-2.5'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-amber-400 font-bold">
-            <span className="flex items-center gap-1.5">
-              <Target className="w-3 h-3" />
-              <span>{telemetry.objectiveBadge}</span>
+            <span className="flex items-center gap-1.5 truncate">
+              <Target className="w-3 h-3 shrink-0" />
+              <span className="truncate">{telemetry.objectiveBadge}</span>
             </span>
-            <span className="text-slate-300">READY AT LIGHTS</span>
+            <span className="text-slate-300 shrink-0">READY</span>
           </div>
-          <div className="font-display italic uppercase text-base sm:text-lg font-bold text-white leading-tight mt-0.5">
+          <div className={`font-display italic uppercase font-bold text-white leading-tight mt-0.5 ${viewportFlags.isShort ? 'text-sm truncate' : 'text-base sm:text-lg'}`}>
             {telemetry.objectiveHeadline}
           </div>
-          {telemetry.objectiveSteps[0] && (
+          {!viewportFlags.isShort && telemetry.objectiveSteps[0] && (
             <div className="text-[11px] text-slate-200 mt-1 leading-snug">
               1. {telemetry.objectiveSteps[0]}
             </div>
           )}
-          {telemetry.objectiveFailRule && (
+          {!viewportFlags.isShort && telemetry.objectiveFailRule && (
             <div className="text-[10px] font-mono-tabular text-red-300 mt-1 flex items-center gap-1.5">
               <ShieldAlert className="w-3 h-3 text-red-400 shrink-0" />
               <span>{telemetry.objectiveFailRule}</span>
@@ -1372,153 +1711,289 @@ export const RaceHUD: React.FC<Props> = ({
       </>
       )}
 
-      {/* Bottom Row */}
+      {/* Bottom Row & Responsive Split Touch Controls */}
       {telemetry.cinematicPhase !== 'intro' && telemetry.cinematicPhase !== 'outro' && (
-      <div className="fixed bottom-4 left-4 right-4 flex items-end justify-between gap-4">
-        <div className="space-y-2">
-          {(telemetry.isDrifting ||
-            telemetry.isSlipstreaming ||
-            telemetry.nearMissCombo > 1 ||
-            telemetry.slingshotActive ||
-            (telemetry.slingshotCharge ?? 0) > 5 ||
-            (telemetry.styleComboMult ?? 1) > 1 ||
-            (telemetry.styleComboPoints ?? 0) > 0) && (
-            <div className="flex flex-wrap items-center gap-2">
-              {((telemetry.styleComboMult ?? 1) > 1 || (telemetry.styleComboPoints ?? 0) > 0) && (
-                <div className="inline-flex flex-col gap-1 px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-amber-400/50 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-white tabular-nums">
-                  <div className="flex items-center gap-2">
-                    <span className="text-amber-400">STYLE x{telemetry.styleComboMult ?? 1}</span>
-                    <span className="text-slate-200 font-mono-tabular text-[11px]">
-                      {(telemetry.styleComboPoints ?? 0).toLocaleString()} PTS
-                    </span>
-                  </div>
-                  <div className="h-1 w-full bg-white/15 overflow-hidden">
-                    <div
-                      className="h-full bg-amber-400 transition-[width] duration-75"
-                      style={{ width: `${Math.max(0, Math.min(100, telemetry.styleComboTimerPct ?? 0))}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-              {telemetry.slingshotActive ? (
-                <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-cyan-400 border-l-4 border-l-cyan-300 font-display uppercase tracking-wider text-xs font-bold text-cyan-300">
-                  SLIPSTREAM SLINGSHOT!
-                </div>
-              ) : (telemetry.slingshotCharge ?? 0) > 5 ? (
-                <div className="inline-flex flex-col gap-1 px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-cyan-400/45 border-l-4 border-l-cyan-400 font-display uppercase tracking-wider text-xs font-bold text-cyan-300 tabular-nums">
-                  <span>SLINGSHOT {Math.round(telemetry.slingshotCharge ?? 0)}%</span>
-                  <div className="h-1 w-full bg-white/15 overflow-hidden">
-                    <div
-                      className="h-full bg-cyan-400 transition-[width] duration-75"
-                      style={{ width: `${Math.max(0, Math.min(100, telemetry.slingshotCharge ?? 0))}%` }}
-                    />
-                  </div>
-                </div>
-              ) : null}
-              {telemetry.isDrifting && (
-                <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-amber-400 font-mono-tabular">
-                  POWER SLIDE
-                  {telemetry.driftHoldSec && telemetry.driftHoldSec > 0 ? ` ${telemetry.driftHoldSec.toFixed(1)}S` : ''}
-                  {telemetry.driftComboScore && telemetry.driftComboScore >= 150
-                    ? ` · +$${telemetry.driftComboScore.toLocaleString()}`
-                    : ' · +NOS'}
-                </div>
-              )}
-              {telemetry.isSlipstreaming && !telemetry.slingshotActive && (
-                <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-cyan-400 font-display uppercase tracking-wider text-xs font-bold text-cyan-300">
-                  DRAFTING · +NOS
-                </div>
-              )}
-              {telemetry.nearMissCombo > 1 && (
-                <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-emerald-400 font-display uppercase tracking-wider text-xs font-bold text-emerald-300 tabular-nums">
-                  TRAFFIC CHAIN x{telemetry.nearMissCombo}
-                </div>
-              )}
-            </div>
-          )}
-          {/* Mobile / Optional On-Screen Touch Controls */}
+      <>
+        {/* Rear-View Proximity Threat Radar Chip */}
+        {!hudMinimal && telemetry.countdown <= 0 && telemetry.rearThreat && !telemetry.takedownCamActive && (
           <div
-            className={`pointer-events-auto items-center gap-2 ${
-              touchControlsMode === 'always'
-                ? 'flex'
-                : touchControlsMode === 'off'
-                  ? 'hidden'
-                  : 'flex md:hidden'
+            data-testid="rear-threat-radar"
+            className={`fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border flex items-center gap-2 font-mono-tabular text-[11px] font-bold uppercase tracking-wider shadow-lg ${
+              showTouchControls ? (viewportFlags.isShort ? 'bottom-20' : 'bottom-24') : 'bottom-4'
+            } ${
+              telemetry.rearThreat.kind === 'rival'
+                ? 'border-amber-400/70 border-l-4 border-l-amber-400 text-amber-300'
+                : 'border-red-500/80 border-l-4 border-l-red-500 text-red-300'
             }`}
           >
-            <button
-              type="button"
-              aria-label="Steer Left"
-              onPointerDown={() => onTouchInput('left', true)}
-              onPointerUp={() => onTouchInput('left', false)}
-              onPointerLeave={() => onTouchInput('left', false)}
-              className="w-14 h-14 nfs-chamfer-sm nfs-carbon-bg border border-white/25 text-white font-bold text-lg active:bg-amber-400 active:text-black"
-            >
-              ◀
-            </button>
-            <button
-              type="button"
-              aria-label="Steer Right"
-              onPointerDown={() => onTouchInput('right', true)}
-              onPointerUp={() => onTouchInput('right', false)}
-              onPointerLeave={() => onTouchInput('right', false)}
-              className="w-14 h-14 nfs-chamfer-sm nfs-carbon-bg border border-white/25 text-white font-bold text-lg active:bg-amber-400 active:text-black"
-            >
-              ▶
-            </button>
-            <button
-              type="button"
-              aria-label="Activate Nitrous"
-              onPointerDown={() => onTouchInput('nitrous', true)}
-              onPointerUp={() => onTouchInput('nitrous', false)}
-              onPointerLeave={() => onTouchInput('nitrous', false)}
-              className="px-3 h-14 nfs-chamfer-sm bg-cyan-500/25 border border-cyan-400 text-cyan-200 font-display font-bold text-xs"
-            >
-              NOS
-            </button>
-            <button
-              type="button"
-              aria-label="Brake"
-              onPointerDown={() => onTouchInput('brake', true)}
-              onPointerUp={() => onTouchInput('brake', false)}
-              onPointerLeave={() => onTouchInput('brake', false)}
-              className="px-3 h-14 nfs-chamfer-sm bg-red-500/25 border border-red-400 text-red-200 font-display font-bold text-xs"
-            >
-              BRK
-            </button>
-            <button
-              type="button"
-              aria-label="Throttle"
-              onPointerDown={() => onTouchInput('throttle', true)}
-              onPointerUp={() => onTouchInput('throttle', false)}
-              onPointerLeave={() => onTouchInput('throttle', false)}
-              className="px-4 h-14 nfs-chamfer-sm bg-amber-500/30 border border-amber-400 text-amber-200 font-display font-bold text-xs"
-            >
-              GAS
-            </button>
+            <span className="text-xs leading-none">
+              {telemetry.rearThreat.side === 'left'
+                ? '◀'
+                : telemetry.rearThreat.side === 'right'
+                  ? '▶'
+                  : '▼'}
+            </span>
+            <span>
+              {telemetry.rearThreat.kind === 'rival'
+                ? `RIVAL ${telemetry.rearThreat.name}`
+                : telemetry.rearThreat.name}
+            </span>
+            <span className="text-white tabular-nums">{telemetry.rearThreat.distanceM}M</span>
+            {telemetry.rearThreat.closing && (
+              <span className="px-1 bg-white/12 text-[9px] text-white">CLOSING</span>
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Right: Radial Tachometer & Speedometer (compact or minimal readout) */}
-        {hudMinimal ? (
-          <div className="nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-t-2 border-t-amber-400 px-3.5 py-2 flex items-baseline gap-3">
+        {/* Style / Drift / Draft Callout Chips (raised cleanly above left-thumb steering when touch controls are visible) */}
+        {(telemetry.isDrifting ||
+          telemetry.isSlipstreaming ||
+          telemetry.nearMissCombo > 1 ||
+          telemetry.slingshotActive ||
+          (telemetry.slingshotCharge ?? 0) > 5 ||
+          (telemetry.styleComboMult ?? 1) > 1 ||
+          (telemetry.styleComboPoints ?? 0) > 0) && (
+          <div
+            className={`fixed left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-none ${
+              showTouchControls ? (viewportFlags.isShort ? 'bottom-28' : 'bottom-40') : 'bottom-4'
+            }`}
+          >
+            {((telemetry.styleComboMult ?? 1) > 1 || (telemetry.styleComboPoints ?? 0) > 0) && (
+              <div className="inline-flex flex-col gap-1 px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-amber-400/50 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-white tabular-nums">
+                <div className="flex items-center gap-2">
+                  <span className="text-amber-400">STYLE x{telemetry.styleComboMult ?? 1}</span>
+                  <span className="text-slate-200 font-mono-tabular text-[11px]">
+                    {(telemetry.styleComboPoints ?? 0).toLocaleString()} PTS
+                  </span>
+                </div>
+                <div className="h-1 w-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-[width] duration-75"
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.styleComboTimerPct ?? 0))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            {telemetry.slingshotActive ? (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-cyan-400 border-l-4 border-l-cyan-300 font-display uppercase tracking-wider text-xs font-bold text-cyan-300">
+                SLIPSTREAM SLINGSHOT!
+              </div>
+            ) : (telemetry.slingshotCharge ?? 0) > 5 ? (
+              <div className="inline-flex flex-col gap-1 px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-cyan-400/45 border-l-4 border-l-cyan-400 font-display uppercase tracking-wider text-xs font-bold text-cyan-300 tabular-nums">
+                <span>SLINGSHOT {Math.round(telemetry.slingshotCharge ?? 0)}%</span>
+                <div className="h-1 w-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-cyan-400 transition-[width] duration-75"
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.slingshotCharge ?? 0))}%` }}
+                  />
+                </div>
+              </div>
+            ) : null}
+            {telemetry.isDrifting && (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-amber-400 font-mono-tabular">
+                POWER SLIDE
+                {telemetry.driftHoldSec && telemetry.driftHoldSec > 0 ? ` ${telemetry.driftHoldSec.toFixed(1)}S` : ''}
+                {telemetry.driftComboScore && telemetry.driftComboScore >= 150
+                  ? ` · +$${telemetry.driftComboScore.toLocaleString()}`
+                  : ' · +NOS'}
+              </div>
+            )}
+            {telemetry.isSlipstreaming && !telemetry.slingshotActive && (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-cyan-400 font-display uppercase tracking-wider text-xs font-bold text-cyan-300">
+                DRAFTING · +NOS
+              </div>
+            )}
+            {telemetry.nearMissCombo > 1 && (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-l-4 border-l-emerald-400 font-display uppercase tracking-wider text-xs font-bold text-emerald-300 tabular-nums">
+                TRAFFIC CHAIN x{telemetry.nearMissCombo}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Two-Sided Ergonomic Mobile Multi-Touch Controls (Left Thumb = Steer/Drift, Right Thumb = Gas/Brake/NOS/Breaker) */}
+        {showTouchControls && (
+          <>
+            {/* Bottom-Left: Steering + Handbrake Drift */}
+            <div
+              data-testid="touch-controls-left"
+              className={`fixed left-3 z-30 pointer-events-auto flex flex-col items-start touch-none select-none ${
+                viewportFlags.isShort ? 'bottom-2.5 gap-1.5' : 'bottom-4 gap-2'
+              }`}
+              style={{ touchAction: 'none' }}
+            >
+              <button
+                type="button"
+                aria-label="Handbrake Drift"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => handleTouchPointerDown('handbrake', e)}
+                onPointerUp={(e) => handleTouchPointerRelease('handbrake', e)}
+                onPointerCancel={(e) => handleTouchPointerRelease('handbrake', e)}
+                onLostPointerCapture={(e) => handleTouchPointerRelease('handbrake', e)}
+                className={`px-4 nfs-chamfer-sm border font-display font-bold text-xs tracking-wider touch-none select-none transition-colors ${
+                  viewportFlags.isShort ? 'h-8' : 'h-10'
+                } ${
+                  pressedActions.handbrake
+                    ? 'bg-amber-400 border-white text-black'
+                    : 'nfs-carbon-bg border-amber-400/60 text-amber-300'
+                }`}
+              >
+                DRIFT
+              </button>
+              <div className="flex items-center gap-2 sm:gap-2.5">
+                <button
+                  type="button"
+                  aria-label="Steer Left"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('left', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('left', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('left', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('left', e)}
+                  className={`nfs-chamfer-sm border font-bold text-xl touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'w-14 h-12' : 'w-14 h-14 sm:w-16 sm:h-16'
+                  } ${
+                    pressedActions.left
+                      ? 'bg-amber-400 border-white text-black'
+                      : 'nfs-carbon-bg border-white/30 text-white'
+                  }`}
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  aria-label="Steer Right"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('right', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('right', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('right', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('right', e)}
+                  className={`nfs-chamfer-sm border font-bold text-xl touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'w-14 h-12' : 'w-14 h-14 sm:w-16 sm:h-16'
+                  } ${
+                    pressedActions.right
+                      ? 'bg-amber-400 border-white text-black'
+                      : 'nfs-carbon-bg border-white/30 text-white'
+                  }`}
+                >
+                  ▶
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom-Right: Brake, Throttle Pedals + NOS / Speedbreaker */}
+            <div
+              data-testid="touch-controls-right"
+              className={`fixed right-3 z-30 pointer-events-auto flex items-end gap-1.5 sm:gap-2 touch-none select-none ${
+                viewportFlags.isShort ? 'bottom-2.5' : 'bottom-4'
+              }`}
+              style={{ touchAction: 'none' }}
+            >
+              <div className={`flex flex-col ${viewportFlags.isShort ? 'gap-1.5' : 'gap-2'}`}>
+                <button
+                  type="button"
+                  aria-label="Activate Nitrous"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('nitrous', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('nitrous', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('nitrous', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('nitrous', e)}
+                  className={`w-14 sm:w-16 nfs-chamfer-sm border font-display font-bold text-xs tracking-wider touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'h-9' : 'h-11 sm:h-12'
+                  } ${
+                    pressedActions.nitrous || telemetry.isNitrousActive
+                      ? 'bg-cyan-400 border-white text-black'
+                      : 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
+                  }`}
+                >
+                  NOS
+                </button>
+                <button
+                  type="button"
+                  aria-label="Brake"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('brake', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('brake', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('brake', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('brake', e)}
+                  className={`w-14 sm:w-16 nfs-chamfer-sm border font-display font-bold text-xs tracking-wider touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'h-11' : 'h-12 sm:h-14'
+                  } ${
+                    pressedActions.brake
+                      ? 'bg-red-500 border-white text-white'
+                      : 'bg-red-500/25 border-red-400 text-red-200'
+                  }`}
+                >
+                  BRK
+                </button>
+              </div>
+              <div className={`flex flex-col items-end ${viewportFlags.isShort ? 'gap-1.5' : 'gap-2'}`}>
+                <button
+                  type="button"
+                  aria-label="Speedbreaker"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('speedbreaker', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('speedbreaker', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('speedbreaker', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('speedbreaker', e)}
+                  className={`w-16 sm:w-20 nfs-chamfer-sm border font-display font-bold text-[10px] tracking-wider touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'h-7' : 'h-8 sm:h-9'
+                  } ${
+                    pressedActions.speedbreaker || telemetry.isSpeedbreakerActive
+                      ? 'bg-amber-400 border-white text-black'
+                      : 'nfs-carbon-bg border-amber-400/60 text-amber-300'
+                  }`}
+                >
+                  BREAKER
+                </button>
+                <button
+                  type="button"
+                  aria-label="Throttle"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => handleTouchPointerDown('throttle', e)}
+                  onPointerUp={(e) => handleTouchPointerRelease('throttle', e)}
+                  onPointerCancel={(e) => handleTouchPointerRelease('throttle', e)}
+                  onLostPointerCapture={(e) => handleTouchPointerRelease('throttle', e)}
+                  className={`w-16 sm:w-20 nfs-chamfer-sm border font-display font-bold text-sm tracking-wider touch-none select-none transition-colors ${
+                    viewportFlags.isShort ? 'h-14' : 'h-16 sm:h-20'
+                  } ${
+                    pressedActions.throttle
+                      ? 'bg-amber-400 border-white text-black'
+                      : 'bg-amber-500/35 border-amber-400 text-amber-100'
+                  }`}
+                >
+                  GAS
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Right: Radial Tachometer & Speedometer (compact bar above right controls on touch viewports so zero controls overlap) */}
+        {hudMinimal || showTouchControls ? (
+          <div
+            data-testid="hud-tachometer"
+            className={`fixed right-3 sm:right-4 z-20 pointer-events-none nfs-chamfer-sm nfs-carbon-bg border border-white/15 border-t-2 border-t-amber-400 px-3 py-1.5 flex items-baseline gap-2.5 ${
+              showTouchControls ? (viewportFlags.isShort ? 'bottom-28' : 'bottom-36') : 'bottom-4'
+            }`}
+          >
             <div>
-              <span className="font-display italic text-3xl font-bold text-white tabular-nums leading-none">
+              <span className="font-display italic text-2xl sm:text-3xl font-bold text-white tabular-nums leading-none">
                 {telemetry.speedKmh}
               </span>
               <span className="text-[10px] font-mono-tabular text-slate-400 ml-1">KM/H</span>
             </div>
             <span className={`text-xs font-mono-tabular font-bold ${telemetry.shiftNow ? 'text-red-400' : 'text-amber-400'}`}>
               G{telemetry.gear === -1 ? 'R' : telemetry.gear === 0 ? 'N' : telemetry.gear}
-              {telemetry.shiftNow ? ' SHIFT' : ''}
+              {telemetry.shiftNow ? '!' : ''}
             </span>
-            <span className="text-[11px] font-mono-tabular text-cyan-300 font-bold">
+            <span className={`text-[11px] font-mono-tabular font-bold ${telemetry.isNitrousActive ? 'text-cyan-200' : 'text-cyan-400'}`}>
               NOS {Math.round(telemetry.nitrous)}%
             </span>
           </div>
         ) : (
         <div
-          className={`nfs-chamfer nfs-carbon-bg p-2.5 w-36 sm:w-44 border transition-colors ${
+          data-testid="hud-tachometer"
+          className={`fixed bottom-4 right-4 z-20 pointer-events-none nfs-chamfer nfs-carbon-bg p-2.5 w-36 sm:w-44 border transition-colors ${
             telemetry.rpm > 0.88
               ? 'border-red-500 border-t-2 border-t-red-500 shadow-[0_0_24px_rgba(239,68,68,0.45)]'
               : 'border-white/15 border-t-2 border-t-amber-400/80'
@@ -1659,8 +2134,9 @@ export const RaceHUD: React.FC<Props> = ({
           </div>
         </div>
         )}
-      </div>
+      </>
       )}
     </div>
   );
-};
+});
+

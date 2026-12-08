@@ -60,7 +60,7 @@ import {
   TOTAL_BLACKLIST_RANKS,
   TRACKS,
   UNDERGLOW_SWATCHES,
-  UPGRADE_COST,
+  getPartUpgradeCost,
   WINDOW_TINT_OPTIONS,
 } from '../data/gameData';
 import { ENGINE_SOUND_PROFILES, resolveCarEngineProfile } from '../three/gameplayUpgrades';
@@ -69,6 +69,7 @@ import {
   BlacklistRival,
   BodyKitStyle,
   CareerProfile,
+  DifficultyOverride,
   EngineSoundProfile,
   EnvironmentId,
   ExhaustStyle,
@@ -117,6 +118,8 @@ interface Props {
     opts?: { gasHeld?: boolean; autoPull?: boolean; nosHeld?: boolean },
   ) => void;
   onTriggerGarageDynoAction?: (action: 'reset' | 'rev') => void;
+  difficultyMode?: DifficultyOverride;
+  onChangeDifficultyMode?: (mode: DifficultyOverride) => void;
   onOpenSettings?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -156,6 +159,8 @@ export const MainMenuGarage: React.FC<Props> = ({
   dynoTelemetry = null,
   onSetGarageDynoMode,
   onTriggerGarageDynoAction,
+  difficultyMode = 'auto',
+  onChangeDifficultyMode,
   onOpenSettings,
   onSignIn,
   onSignOut,
@@ -1558,7 +1563,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                       <div className="max-h-[305px] overflow-y-auto pr-1 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular">
                           <span className="text-slate-300">
-                            Stage 4+ &amp; Stage 5 upgrades install <strong className="text-amber-300">visible 3D aero, titanium exhausts, twin NOS bottles &amp; underglow</strong>.
+                            Tier {activeSpec.tier} parts · Stage 4+ installs <strong className="text-amber-300">visible 3D aero, titanium exhausts &amp; twin NOS</strong>.
                           </span>
                           {activeConfig.engineLevel >= MAX_UPGRADE_LEVEL &&
                             activeConfig.turboLevel >= MAX_UPGRADE_LEVEL &&
@@ -1600,7 +1605,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                           ).map((part) => {
                             const lvl = activeConfig[part.key];
                             const maxed = lvl >= MAX_UPGRADE_LEVEL;
-                            const cost = maxed ? 0 : UPGRADE_COST[lvl];
+                            const cost = maxed ? 0 : getPartUpgradeCost(activeSpec, lvl);
                             const canAfford = profile.cash >= cost;
 
                             return (
@@ -1772,10 +1777,13 @@ export const MainMenuGarage: React.FC<Props> = ({
                               hoodStyle: 'stock',
                               exhaustStyle: activeSpec.bodyStyle === 'exotic' ? 'quad' : 'dual',
                               rimStyle: 'chrome',
+                              rimHex: undefined,
                               rimDesign: activeSpec.bodyStyle === 'exotic' || activeSpec.bodyStyle === 'gtr' ? 'y_split' : 'five_spoke',
                               caliperHex: '#EF4444',
                               windowTint: 'dark',
+                              windowTintHex: undefined,
                               headlightTint: 'xenon',
+                              headlightHex: undefined,
                               underglowHex: 'none',
                               stanceHeight: 0,
                               camberDeg: 0,
@@ -1792,8 +1800,22 @@ export const MainMenuGarage: React.FC<Props> = ({
                         <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                           <div className="md:col-span-5 space-y-2.5">
                             <div className="space-y-1.5">
-                              <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                                Primary Color
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                  Primary Color
+                                </span>
+                                <label className="flex items-center gap-1.5 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom primary paint color"
+                                    value={/^#[0-9a-fA-F]{6}$/.test(activeConfig.paintHex) ? activeConfig.paintHex : '#2563EB'}
+                                    onChange={(e) => onCustomizeCar({ paintHex: e.target.value.toUpperCase() })}
+                                    className="w-4 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {activeConfig.paintHex.toUpperCase()}
+                                  </span>
+                                </label>
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {PAINT_SWATCHES.map((sw) => (
@@ -1817,8 +1839,26 @@ export const MainMenuGarage: React.FC<Props> = ({
                             </div>
 
                             <div className="space-y-1.5">
-                              <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                                Secondary / Livery Accent
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                  Secondary / Livery Accent
+                                </span>
+                                <label className="flex items-center gap-1.5 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom secondary livery color"
+                                    value={
+                                      /^#[0-9a-fA-F]{6}$/.test(activeConfig.secondaryHex ?? '')
+                                        ? activeConfig.secondaryHex!
+                                        : '#F8FAFC'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ secondaryHex: e.target.value.toUpperCase() })}
+                                    className="w-4 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {(activeConfig.secondaryHex ?? '#F8FAFC').toUpperCase()}
+                                  </span>
+                                </label>
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {SECONDARY_SWATCHES.map((sw) => (
@@ -2026,8 +2066,40 @@ export const MainMenuGarage: React.FC<Props> = ({
                           </div>
 
                           <div className="md:col-span-4 space-y-1.5">
-                            <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                              Forged Wheel Finish
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                Forged Wheel Finish
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom wheel rim color"
+                                    value={
+                                      activeConfig.rimHex && /^#[0-9a-fA-F]{6}$/.test(activeConfig.rimHex)
+                                        ? activeConfig.rimHex
+                                        : RIM_OPTIONS.find((r) => r.id === activeConfig.rimStyle)?.colorHex ?? '#D4D8E2'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ rimHex: e.target.value.toUpperCase() })}
+                                    className="w-3.5 h-3.5 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {activeConfig.rimHex ? activeConfig.rimHex.toUpperCase() : 'RGB'}
+                                  </span>
+                                </label>
+                                {activeConfig.rimHex && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.triggerUiClick();
+                                      onCustomizeCar({ rimHex: undefined });
+                                    }}
+                                    className="px-1.5 py-0.5 text-[10px] font-display uppercase bg-[#11151E] border border-white/15 text-slate-300 hover:text-amber-300 nfs-chamfer-sm cursor-pointer"
+                                  >
+                                    Preset
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="grid grid-cols-2 gap-1.5">
                               {RIM_OPTIONS.map((rm) => (
@@ -2036,10 +2108,10 @@ export const MainMenuGarage: React.FC<Props> = ({
                                   type="button"
                                   onClick={() => {
                                     soundEngine.triggerUiClick();
-                                    onCustomizeCar({ rimStyle: rm.id as RimStyle });
+                                    onCustomizeCar({ rimStyle: rm.id as RimStyle, rimHex: undefined });
                                   }}
                                   className={`px-2.5 py-1.5 text-xs font-display uppercase tracking-wide nfs-chamfer-sm border flex items-center gap-2 transition-colors cursor-pointer ${
-                                    activeConfig.rimStyle === rm.id
+                                    !activeConfig.rimHex && activeConfig.rimStyle === rm.id
                                       ? 'bg-amber-400 text-black border-amber-400 font-bold'
                                       : 'bg-[#11151E] text-slate-300 border-white/12 hover:border-white/30'
                                   }`}
@@ -2054,8 +2126,26 @@ export const MainMenuGarage: React.FC<Props> = ({
                             </div>
 
                             <div className="pt-1 space-y-1.5">
-                              <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                                Brake Caliper Color
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                  Brake Caliper Color
+                                </span>
+                                <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom brake caliper color"
+                                    value={
+                                      /^#[0-9a-fA-F]{6}$/.test(activeConfig.caliperHex ?? '')
+                                        ? activeConfig.caliperHex!
+                                        : '#EF4444'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ caliperHex: e.target.value.toUpperCase() })}
+                                    className="w-3.5 h-3.5 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {(activeConfig.caliperHex ?? '#EF4444').toUpperCase()}
+                                  </span>
+                                </label>
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 {CALIPER_SWATCHES.map((cp) => (
@@ -2136,8 +2226,40 @@ export const MainMenuGarage: React.FC<Props> = ({
                       {visualSubTab === 'lights' && (
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                           <div className="space-y-1.5">
-                            <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                              Window Tint
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                Window Tint
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom window glass tint color"
+                                    value={
+                                      activeConfig.windowTintHex && /^#[0-9a-fA-F]{6}$/.test(activeConfig.windowTintHex)
+                                        ? activeConfig.windowTintHex
+                                        : '#101826'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ windowTintHex: e.target.value.toUpperCase() })}
+                                    className="w-3.5 h-3.5 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {activeConfig.windowTintHex ? activeConfig.windowTintHex.toUpperCase() : 'RGB'}
+                                  </span>
+                                </label>
+                                {activeConfig.windowTintHex && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.triggerUiClick();
+                                      onCustomizeCar({ windowTintHex: undefined });
+                                    }}
+                                    className="px-1.5 py-0.5 text-[10px] font-display uppercase bg-[#11151E] border border-white/15 text-slate-300 hover:text-amber-300 nfs-chamfer-sm cursor-pointer"
+                                  >
+                                    Preset
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="space-y-1.5">
                               {WINDOW_TINT_OPTIONS.map((wt) => (
@@ -2146,10 +2268,10 @@ export const MainMenuGarage: React.FC<Props> = ({
                                   type="button"
                                   onClick={() => {
                                     soundEngine.triggerUiClick();
-                                    onCustomizeCar({ windowTint: wt.id as WindowTintStyle });
+                                    onCustomizeCar({ windowTint: wt.id as WindowTintStyle, windowTintHex: undefined });
                                   }}
                                   className={`w-full text-left px-2.5 py-1.5 text-xs font-display uppercase tracking-wide nfs-chamfer-sm border transition-colors cursor-pointer ${
-                                    (activeConfig.windowTint ?? 'dark') === wt.id
+                                    !activeConfig.windowTintHex && (activeConfig.windowTint ?? 'dark') === wt.id
                                       ? 'bg-amber-400 text-black border-amber-400 font-bold'
                                       : 'bg-[#11151E] text-slate-300 border-white/12 hover:border-white/30'
                                   }`}
@@ -2161,8 +2283,40 @@ export const MainMenuGarage: React.FC<Props> = ({
                           </div>
 
                           <div className="space-y-1.5">
-                            <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                              Headlight Bulbs
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                Headlight Bulbs
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom headlight beam color"
+                                    value={
+                                      activeConfig.headlightHex && /^#[0-9a-fA-F]{6}$/.test(activeConfig.headlightHex)
+                                        ? activeConfig.headlightHex
+                                        : HEADLIGHT_TINT_OPTIONS.find((h) => h.id === (activeConfig.headlightTint ?? 'xenon'))?.colorHex ?? '#BAE6FD'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ headlightHex: e.target.value.toUpperCase() })}
+                                    className="w-3.5 h-3.5 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {activeConfig.headlightHex ? activeConfig.headlightHex.toUpperCase() : 'RGB'}
+                                  </span>
+                                </label>
+                                {activeConfig.headlightHex && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.triggerUiClick();
+                                      onCustomizeCar({ headlightHex: undefined });
+                                    }}
+                                    className="px-1.5 py-0.5 text-[10px] font-display uppercase bg-[#11151E] border border-white/15 text-slate-300 hover:text-amber-300 nfs-chamfer-sm cursor-pointer"
+                                  >
+                                    Preset
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="space-y-1.5">
                               {HEADLIGHT_TINT_OPTIONS.map((hl) => (
@@ -2171,10 +2325,10 @@ export const MainMenuGarage: React.FC<Props> = ({
                                   type="button"
                                   onClick={() => {
                                     soundEngine.triggerUiClick();
-                                    onCustomizeCar({ headlightTint: hl.id as HeadlightTintStyle });
+                                    onCustomizeCar({ headlightTint: hl.id as HeadlightTintStyle, headlightHex: undefined });
                                   }}
                                   className={`w-full px-2.5 py-1.5 text-xs font-display uppercase tracking-wide nfs-chamfer-sm border flex items-center gap-2 transition-colors cursor-pointer ${
-                                    (activeConfig.headlightTint ?? 'xenon') === hl.id
+                                    !activeConfig.headlightHex && (activeConfig.headlightTint ?? 'xenon') === hl.id
                                       ? 'bg-amber-400 text-black border-amber-400 font-bold'
                                       : 'bg-[#11151E] text-slate-300 border-white/12 hover:border-white/30'
                                   }`}
@@ -2190,8 +2344,42 @@ export const MainMenuGarage: React.FC<Props> = ({
                           </div>
 
                           <div className="space-y-1.5">
-                            <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
-                              Neon Underglow
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                                Neon Underglow
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <label className="flex items-center gap-1 px-1.5 py-0.5 bg-[#11151E] border border-white/15 nfs-chamfer-sm cursor-pointer hover:border-amber-400/60 transition-colors">
+                                  <input
+                                    type="color"
+                                    aria-label="Custom neon underglow color"
+                                    value={
+                                      activeConfig.underglowHex && /^#[0-9a-fA-F]{6}$/.test(activeConfig.underglowHex)
+                                        ? activeConfig.underglowHex
+                                        : '#06B6D4'
+                                    }
+                                    onChange={(e) => onCustomizeCar({ underglowHex: e.target.value.toUpperCase() })}
+                                    className="w-3.5 h-3.5 bg-transparent border-0 p-0 cursor-pointer"
+                                  />
+                                  <span className="text-[10px] font-mono-tabular text-amber-300 uppercase">
+                                    {activeConfig.underglowHex && activeConfig.underglowHex !== 'none'
+                                      ? activeConfig.underglowHex.toUpperCase()
+                                      : 'RGB'}
+                                  </span>
+                                </label>
+                                {activeConfig.underglowHex && activeConfig.underglowHex !== 'none' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.triggerUiClick();
+                                      onCustomizeCar({ underglowHex: 'none' });
+                                    }}
+                                    className="px-1.5 py-0.5 text-[10px] font-display uppercase bg-[#11151E] border border-white/15 text-slate-300 hover:text-amber-300 nfs-chamfer-sm cursor-pointer"
+                                  >
+                                    Off
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="grid grid-cols-2 gap-1.5">
                               {UNDERGLOW_SWATCHES.map((ug) => (
@@ -2397,6 +2585,46 @@ export const MainMenuGarage: React.FC<Props> = ({
                   {dockExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
                   <span>{dockExpanded ? 'Show 3D Car' : 'Open Menu'}</span>
                 </button>
+
+                {onChangeDifficultyMode && (
+                  <div
+                    role="group"
+                    aria-label="Race Difficulty"
+                    className="flex items-center gap-0.5 p-0.5 nfs-chamfer-sm bg-[#0D1017] border border-white/15 text-[10px] font-display uppercase tracking-wider font-bold"
+                    title="Difficulty: Auto / Hard (+25% Cash, 1 Rewind) / Expert (+50% Cash, 0 Rewinds, Totaled Wreck)"
+                  >
+                    {(
+                      [
+                        { id: 'auto', label: 'AUTO' },
+                        { id: 'Hard', label: 'HARD' },
+                        { id: 'Expert', label: 'EXPERT' },
+                      ] as { id: DifficultyOverride; label: string }[]
+                    ).map((opt) => {
+                      const active = difficultyMode === opt.id;
+                      const activeStyle =
+                        opt.id === 'Expert'
+                          ? 'bg-red-500 text-white'
+                          : opt.id === 'Hard'
+                            ? 'bg-orange-400 text-black'
+                            : 'bg-amber-400 text-black';
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.triggerUiClick();
+                            onChangeDifficultyMode(opt.id);
+                          }}
+                          className={`px-2 py-1 nfs-chamfer-sm transition-colors cursor-pointer ${
+                            active ? activeStyle : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <button
                   type="button"

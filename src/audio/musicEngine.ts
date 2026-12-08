@@ -14,7 +14,7 @@ export interface EaTraxEntry {
   leadPattern?: number[];
 }
 
-// High-Adrenaline Street Racing Soundtrack: Drift Phonk & Underground Synth (Zero NEFFEX)
+// 100% Pure Adrenaline Nightdrive & Drift Phonk Soundtrack (Zero NEFFEX)
 export const EA_TRAX_PLAYLIST: EaTraxEntry[] = [
   {
     id: 'pk_nightdrive',
@@ -22,7 +22,7 @@ export const EA_TRAX_PLAYLIST: EaTraxEntry[] = [
     artist: 'LXST CXNTURY Style',
     genre: 'Nightdrive Phonk',
     kind: 'synth',
-    bpm: 144,
+    bpm: 146,
     bassPattern: [36, 0, 36, 48, 36, 0, 39, 41, 36, 0, 36, 48, 43, 41, 39, 34],
     leadPattern: [72, 0, 75, 72, 79, 0, 77, 75, 72, 0, 82, 79, 77, 75, 72, 70],
   },
@@ -32,7 +32,7 @@ export const EA_TRAX_PLAYLIST: EaTraxEntry[] = [
     artist: 'Waveloom',
     genre: 'Nightdrive Drift Phonk',
     kind: 'synth',
-    bpm: 148,
+    bpm: 150,
     bassPattern: [36, 36, 48, 36, 39, 36, 43, 41, 36, 36, 48, 36, 46, 43, 41, 39],
     leadPattern: [72, 0, 75, 79, 75, 0, 77, 75, 72, 0, 82, 79, 77, 75, 74, 70],
   },
@@ -40,81 +40,81 @@ export const EA_TRAX_PLAYLIST: EaTraxEntry[] = [
     id: 'pk_waveloom_2',
     title: 'Waveloom Drift II',
     artist: 'Waveloom',
-    genre: 'Nightdrive Cowbell Phonk',
+    genre: 'Dark Nightdrive Drift',
     kind: 'synth',
-    bpm: 152,
+    bpm: 154,
     bassPattern: [34, 0, 34, 46, 34, 0, 39, 41, 34, 0, 34, 46, 44, 41, 39, 37],
-    leadPattern: [70, 74, 77, 70, 79, 0, 77, 74, 70, 74, 82, 79, 77, 74, 72, 69],
+    leadPattern: [58, 62, 65, 58, 67, 0, 65, 62, 58, 62, 70, 67, 65, 62, 60, 57],
   },
   {
     id: 'pk_waveloom_3',
     title: 'Waveloom Drift III',
     artist: 'Waveloom',
-    genre: 'Sub-Tunnel Nightdrive Phonk',
+    genre: 'Sub-Tunnel Nightdrive',
     kind: 'synth',
-    bpm: 156,
+    bpm: 158,
     bassPattern: [36, 0, 36, 39, 41, 0, 43, 46, 36, 0, 36, 39, 43, 41, 39, 34],
-    leadPattern: [72, 0, 79, 75, 72, 0, 82, 79, 75, 0, 84, 82, 79, 77, 75, 72],
+    leadPattern: [60, 0, 67, 63, 60, 0, 70, 67, 63, 0, 72, 70, 67, 65, 63, 60],
   },
   {
     id: 'pk_soundore',
-    title: 'Midnight Cowbell Overdrive',
+    title: 'Midnight Tunnel Overdrive',
     artist: 'Soundore',
-    genre: 'Dark Nightdrive Phonk',
+    genre: 'Dark Nightdrive Wave',
     kind: 'synth',
-    bpm: 150,
+    bpm: 152,
     bassPattern: [36, 0, 36, 39, 36, 0, 41, 43, 36, 0, 36, 46, 43, 41, 39, 0],
-    leadPattern: [72, 75, 72, 79, 72, 75, 77, 75, 72, 82, 79, 75, 77, 75, 72, 70],
+    leadPattern: [60, 63, 60, 67, 60, 63, 65, 63, 60, 70, 67, 63, 65, 63, 60, 58],
   },
   {
     id: 'sy_nightdrive_drift',
     title: 'Midnight Rain Nightdrive',
     artist: 'Nightdrive Division',
-    genre: 'Atmospheric Wave Phonk',
+    genre: 'Atmospheric Nightdrive Wave',
     kind: 'synth',
-    bpm: 144,
+    bpm: 146,
     bassPattern: [38, 38, 0, 50, 38, 0, 41, 43, 38, 38, 0, 50, 45, 43, 41, 36],
-    leadPattern: [74, 0, 77, 74, 81, 0, 79, 77, 74, 0, 84, 81, 79, 77, 74, 72],
+    leadPattern: [62, 0, 65, 62, 69, 0, 67, 65, 62, 0, 72, 69, 67, 65, 62, 60],
   },
   {
     id: 'sy_highway_cowbell',
-    title: 'Highway 99 Cowbell Hype',
+    title: 'Highway 99 Nightdrive',
     artist: 'CXNTURY Shift',
-    genre: 'Hype Drift Phonk',
+    genre: 'Adrenaline Nightdrive',
     kind: 'synth',
-    bpm: 152,
+    bpm: 154,
     bassPattern: [36, 36, 48, 36, 39, 39, 51, 39, 41, 41, 53, 41, 43, 43, 46, 43],
-    leadPattern: [72, 75, 72, 79, 75, 79, 82, 79, 72, 75, 84, 82, 79, 77, 75, 72],
+    leadPattern: [60, 63, 60, 67, 63, 67, 70, 67, 60, 63, 72, 70, 67, 65, 63, 60],
   },
   {
     id: 'sy_canyon_fury',
     title: 'Canyon Redline Drift Phonk',
     artist: 'Redline Phonk',
-    genre: 'Aggressive Bass Phonk',
+    genre: 'Aggressive Nightdrive Bass',
     kind: 'synth',
-    bpm: 150,
+    bpm: 152,
     bassPattern: [35, 0, 35, 47, 35, 38, 40, 42, 35, 0, 35, 47, 45, 42, 40, 38],
-    leadPattern: [71, 74, 78, 71, 83, 81, 78, 74, 71, 74, 86, 83, 81, 78, 76, 74],
+    leadPattern: [59, 62, 66, 59, 71, 69, 66, 62, 59, 62, 74, 71, 69, 66, 64, 62],
   },
   {
     id: 'sy_fog_wave_phonk',
     title: 'Ghostline Wave Phonk',
     artist: 'Ghostline Phonk',
-    genre: 'Nightdrive Wave Phonk',
+    genre: 'Nightdrive Wave',
     kind: 'synth',
-    bpm: 146,
+    bpm: 148,
     bassPattern: [36, 0, 48, 36, 39, 0, 51, 39, 43, 0, 55, 43, 41, 39, 36, 34],
-    leadPattern: [72, 0, 75, 79, 84, 0, 82, 79, 75, 0, 84, 82, 79, 77, 75, 72],
+    leadPattern: [60, 0, 63, 67, 72, 0, 70, 67, 63, 0, 72, 70, 67, 65, 63, 60],
   },
   {
     id: 'sy_summit_devil',
-    title: "Devil's Spine Hype Phonk",
-    artist: 'Apex Phonk Syndicate',
-    genre: 'Hard Cowbell Phonk',
+    title: "Devil's Spine Nightdrive",
+    artist: 'Apex Nightdrive',
+    genre: 'Heavy Tunnel Nightdrive',
     kind: 'synth',
-    bpm: 156,
+    bpm: 158,
     bassPattern: [33, 33, 45, 33, 36, 36, 48, 36, 38, 38, 50, 38, 40, 43, 45, 40],
-    leadPattern: [69, 72, 69, 76, 81, 0, 79, 76, 69, 72, 84, 81, 79, 76, 74, 72],
+    leadPattern: [57, 60, 57, 64, 69, 0, 67, 64, 57, 60, 72, 69, 67, 64, 62, 60],
   },
   {
     id: 'sy_subway_nightdrive',
@@ -122,30 +122,30 @@ export const EA_TRAX_PLAYLIST: EaTraxEntry[] = [
     artist: 'LXST Sector',
     genre: 'Dark Nightdrive Wave',
     kind: 'synth',
-    bpm: 142,
+    bpm: 144,
     bassPattern: [34, 0, 46, 34, 37, 0, 49, 37, 39, 0, 51, 39, 41, 39, 37, 34],
-    leadPattern: [70, 0, 73, 77, 82, 0, 80, 77, 73, 0, 82, 80, 77, 75, 73, 70],
+    leadPattern: [58, 0, 61, 65, 70, 0, 68, 65, 61, 0, 70, 68, 65, 63, 61, 58],
   },
   {
     id: 'sy_apex_midnight',
     title: 'Apex Midnight Nightdrive',
     artist: 'Rockport Underground',
-    genre: 'Adrenaline Nightdrive Phonk',
+    genre: 'Adrenaline Nightdrive',
     kind: 'synth',
-    bpm: 155,
+    bpm: 156,
     bassPattern: [36, 36, 0, 48, 39, 39, 0, 51, 41, 41, 53, 41, 43, 46, 48, 43],
-    leadPattern: [72, 75, 79, 72, 84, 82, 79, 75, 72, 75, 87, 84, 82, 79, 77, 75],
+    leadPattern: [60, 63, 67, 60, 72, 70, 67, 63, 60, 63, 75, 72, 70, 67, 65, 63],
   },
 ];
 
 const TRACK_TO_INDEX: Record<TrackId, number> = {
   rockport_loop: 0,       // Nightdrive Phonk Mix
   rosewood_park: 5,       // Midnight Rain Nightdrive
-  hwy99_speedway: 6,      // Highway 99 Cowbell Hype
+  hwy99_speedway: 6,      // Highway 99 Nightdrive
   camden_coast: 0,        // Nightdrive Phonk Mix
   rosewood_canyon: 7,     // Canyon Redline Drift Phonk
   heritage_forest: 8,     // Ghostline Wave Phonk
-  gray_point_bay: 4,      // Midnight Cowbell Overdrive
+  gray_point_bay: 4,      // Midnight Tunnel Overdrive
   silverton_pass: 2,      // Waveloom Drift II
   downtown_labyrinth: 1,  // Waveloom Drift I
   blackridge_summit: 3,   // Waveloom Drift III
@@ -168,6 +168,7 @@ class MusicEngine {
   private mode: 'race' | 'menu' | 'stopped' = 'stopped';
   private paused = false;
   private musicMuted = false;
+  private musicVolume = 0.85;
   private pursuitActive = false;
   private heatLevel = 1;
   private listeners = new Set<(label: string) => void>();
@@ -214,10 +215,19 @@ class MusicEngine {
     return this.musicMuted;
   }
 
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  public setMusicVolume(volume: number) {
+    this.musicVolume = clampAudioValue(volume, 0.85, 0, 1);
+    this.syncPlaybackVolume();
+  }
+
   public setMusicMuted(muted: boolean) {
     this.musicMuted = muted;
     this.syncPlaybackVolume();
-    if (!muted && this.running && !this.paused && !soundEngine.isMuted()) {
+    if (!muted && this.musicVolume > 0.005 && this.running && !this.paused && !soundEngine.isMuted()) {
       const entry = EA_TRAX_PLAYLIST[this.currentIdx];
       if (entry?.kind === 'stream' && this.audioEl && this.audioEl.paused && !this.synthActive) {
         void this.audioEl.play().catch(() => this.activateSynthLoop());
@@ -391,35 +401,41 @@ class MusicEngine {
   }
 
   private syncPlaybackVolume() {
-    const globallyMuted = this.musicMuted || soundEngine.isMuted();
+    const globallyMuted = this.musicMuted || soundEngine.isMuted() || this.musicVolume <= 0.005;
     if (this.audioEl) {
       if (globallyMuted) {
         this.audioEl.muted = true;
       } else {
         this.audioEl.muted = false;
-        const targetVol = this.paused
-          ? 0.12
+        const baseVol = this.paused
+          ? 0.14
           : this.mode === 'menu'
-            ? 0.36
+            ? 0.42
             : this.pursuitActive
-              ? Math.min(0.56, 0.44 + this.heatLevel * 0.024)
-              : 0.46;
-        this.audioEl.volume = clampAudioValue(targetVol, 0.4, 0, 0.6);
+              ? Math.min(0.62, 0.48 + this.heatLevel * 0.024)
+              : 0.52;
+        this.audioEl.volume = clampAudioValue(
+          baseVol * this.musicVolume * soundEngine.getMasterVolumeScale(),
+          0.4,
+          0,
+          0.95,
+        );
       }
     }
     const ctx = soundEngine.getAudioContext();
     const dest = soundEngine.getMusicDestination() as GainNode | null;
     if (ctx && dest) {
-      const targetGain = globallyMuted
+      const baseGain = globallyMuted
         ? 0
         : this.paused
-          ? 0.09
+          ? 0.12
           : this.mode === 'menu'
-            ? 0.28
+            ? 0.40
             : this.pursuitActive
-              ? Math.min(0.52, 0.4 + this.heatLevel * 0.022)
-              : 0.42;
-      dest.gain.setTargetAtTime(clampAudioValue(targetGain, 0, 0, 0.6), ctx.currentTime, 0.08);
+              ? Math.min(0.62, 0.50 + this.heatLevel * 0.022)
+              : 0.54;
+      const scaledGain = baseGain * this.musicVolume;
+      dest.gain.setTargetAtTime(clampAudioValue(scaledGain, 0, 0, 0.72), ctx.currentTime, 0.06);
     }
   }
 
@@ -478,7 +494,7 @@ class MusicEngine {
     }
     if (!this.driveShaper || this.driveShaper.context !== ctx) {
       const shaper = ctx.createWaveShaper();
-      shaper.curve = makeDistortionCurve(32);
+      shaper.curve = makeDistortionCurve(48);
       shaper.oversample = 'none';
       shaper.connect(this.masterBus);
       this.driveShaper = shaper;
@@ -527,7 +543,16 @@ class MusicEngine {
   }
 
   private scheduleSynthStep() {
-    if (!this.running || !this.synthActive || this.paused || this.musicMuted || soundEngine.isMuted()) return;
+    if (
+      !this.running ||
+      !this.synthActive ||
+      this.paused ||
+      this.musicMuted ||
+      this.musicVolume <= 0.005 ||
+      soundEngine.isMuted() ||
+      soundEngine.getMasterVolumeScale() <= 0.005
+    )
+      return;
     const ctx = soundEngine.getAudioContext();
     const dest = soundEngine.getMusicDestination();
     if (!ctx || !dest || ctx.state !== 'running') return;
@@ -537,7 +562,7 @@ class MusicEngine {
 
     const isMenuGroove = this.mode === 'menu';
     const entry = EA_TRAX_PLAYLIST[this.currentIdx] ?? EA_TRAX_PLAYLIST[0];
-    const bpm = isMenuGroove ? Math.max(134, entry.bpm - 10) : entry.bpm + (this.pursuitActive ? this.heatLevel * 2.5 : 0);
+    const bpm = isMenuGroove ? Math.max(138, entry.bpm - 6) : entry.bpm + (this.pursuitActive ? this.heatLevel * 2.5 : 0);
     const stepDur = 60 / bpm / 4;
     const { startTime, maxSteps } = stepMusicLookaheadWindow(this.synthNextTime, ctx.currentTime, stepDur, 3);
     this.synthNextTime = startTime;
@@ -553,81 +578,82 @@ class MusicEngine {
       const bar = Math.floor(this.synthStep / 16) % 4;
       const t = this.synthNextTime;
 
-      // 1. Punchy Saturated 808 Sub Kick (Phonk bounce pattern)
+      // 1. Slamming Saturated 808 Sub Kick (Phonk sidechain anchor)
       const kickHit = s === 0 || s === 3 || s === 6 || s === 10 || s === 13 || (this.pursuitActive && s === 15);
       if (kickHit) {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(152, t);
-        osc.frequency.exponentialRampToValueAtTime(40, t + 0.11);
-        g.gain.setValueAtTime(isMenuGroove ? 0.28 : 0.38, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+        osc.frequency.setValueAtTime(164, t);
+        osc.frequency.exponentialRampToValueAtTime(38, t + 0.115);
+        g.gain.setValueAtTime(isMenuGroove ? 0.34 : 0.45, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
         osc.connect(g);
-        g.connect(bus);
+        g.connect(drive);
         osc.start(t);
-        osc.stop(t + 0.22);
-        this.cleanupSynthNodes(osc, [osc, g], 280);
+        osc.stop(t + 0.23);
+        this.cleanupSynthNodes(osc, [osc, g], 290);
       }
 
-      // 2. Hard Memphis Snare + Clap Snap
+      // 2. Razor-Sharp Memphis Snare + Layered Clap Snap
       const snareHit = s === 4 || s === 12 || (!isMenuGroove && bar === 3 && (s === 14 || s === 15));
       if (snareHit) {
-        const ghost = s >= 14 ? 0.56 : 1.0;
+        const ghost = s >= 14 ? 0.62 : 1.0;
         const src = ctx.createBufferSource();
         src.buffer = noiseBuf;
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = 2150;
+        bp.frequency.value = 2350;
         bp.Q.value = 0.85;
         const ng = ctx.createGain();
-        ng.gain.setValueAtTime((isMenuGroove ? 0.14 : 0.25) * ghost, t);
-        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        ng.gain.setValueAtTime((isMenuGroove ? 0.18 : 0.30) * ghost, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.145);
         src.connect(bp);
         bp.connect(ng);
         ng.connect(bus);
         src.start(t);
-        src.stop(t + 0.15);
-        this.cleanupSynthNodes(src, [src, bp, ng], 220);
+        src.stop(t + 0.155);
+        this.cleanupSynthNodes(src, [src, bp, ng], 225);
 
         const body = ctx.createOscillator();
         body.type = 'triangle';
-        body.frequency.setValueAtTime(235, t);
-        body.frequency.exponentialRampToValueAtTime(112, t + 0.07);
+        body.frequency.setValueAtTime(248, t);
+        body.frequency.exponentialRampToValueAtTime(114, t + 0.075);
         const bg = ctx.createGain();
-        bg.gain.setValueAtTime(0.16 * ghost, t);
-        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        bg.gain.setValueAtTime(0.20 * ghost, t);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
         body.connect(bg);
         bg.connect(bus);
         body.start(t);
-        body.stop(t + 0.095);
-        this.cleanupSynthNodes(body, [body, bg], 190);
+        body.stop(t + 0.1);
+        this.cleanupSynthNodes(body, [body, bg], 195);
       }
 
-      // 3. Driving Trap Hi-Hats & Triplet Rolls
-      const isRoll = bar === 3 && (s === 11 || s === 13 || s === 14);
+      // 3. Dark Analog Hats (Crisp low-fatigue rhythmic pulse)
+      const isRoll = bar === 3 && (s === 11 || s === 13 || s === 14 || s === 15);
       const hatRepeats = isRoll ? 2 : 1;
       for (let r = 0; r < hatRepeats; r++) {
         const ht = t + r * (stepDur * 0.5);
         const openHat = s === 2 || s === 10;
-        const accent = s % 2 === 0 ? 1.0 : 0.62;
+        const accent = s % 2 === 0 ? 1.0 : 0.65;
         const src = ctx.createBufferSource();
         src.buffer = noiseBuf;
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = 6800;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 5100;
+        bp.Q.value = 1.4;
         const hg = ctx.createGain();
-        hg.gain.setValueAtTime((isMenuGroove ? 0.034 : 0.058) * accent, ht);
-        hg.gain.exponentialRampToValueAtTime(0.001, ht + (openHat ? 0.085 : 0.032));
-        src.connect(hp);
-        hp.connect(hg);
+        hg.gain.setValueAtTime((isMenuGroove ? 0.030 : 0.048) * accent, ht);
+        hg.gain.exponentialRampToValueAtTime(0.001, ht + (openHat ? 0.08 : 0.032));
+        src.connect(bp);
+        bp.connect(hg);
         hg.connect(bus);
         src.start(ht);
-        src.stop(ht + 0.095);
-        this.cleanupSynthNodes(src, [src, hp, hg], 190);
+        src.stop(ht + 0.09);
+        this.cleanupSynthNodes(src, [src, bp, hg], 185);
       }
 
-      // 4. Stereo Detuned Nightdrive Reese + Saturated 808 Sub Glide
+      // 4. Stereo Detuned Nightdrive Reese + Saturated 808 Sub Glide (pumps away from kick)
       const baseRoot = bassSeq[s];
       if (baseRoot > 0) {
         const transpose = bar === 3 && s >= 8 ? 3 : bar === 2 && s >= 12 ? -2 : 0;
@@ -640,19 +666,20 @@ class MusicEngine {
         osc.type = 'sawtooth';
         oscDetune.type = 'sawtooth';
         sub.type = 'sine';
-        osc.frequency.setValueAtTime(freq * 0.996, t);
-        osc.frequency.linearRampToValueAtTime(freq, t + 0.03);
-        oscDetune.frequency.setValueAtTime(freq * 1.008, t);
-        oscDetune.frequency.linearRampToValueAtTime(freq * 1.006, t + 0.03);
+        osc.frequency.setValueAtTime(freq * 0.994, t);
+        osc.frequency.linearRampToValueAtTime(freq, t + 0.025);
+        oscDetune.frequency.setValueAtTime(freq * 1.01, t);
+        oscDetune.frequency.linearRampToValueAtTime(freq * 1.007, t + 0.025);
         sub.frequency.setValueAtTime(freq * 0.5, t);
         lp.type = 'lowpass';
-        const cutoff = isMenuGroove ? 820 : this.pursuitActive ? 1420 + this.heatLevel * 140 : 1140;
+        const cutoff = isMenuGroove ? 860 : this.pursuitActive ? 1420 + this.heatLevel * 135 : 1180;
         lp.frequency.setValueAtTime(cutoff * 1.65, t);
-        lp.frequency.exponentialRampToValueAtTime(cutoff * 0.44, t + stepDur * 1.5);
-        lp.Q.value = 2.6;
+        lp.frequency.exponentialRampToValueAtTime(cutoff * 0.42, t + stepDur * 1.55);
+        lp.Q.value = 2.8;
+        const attackDelay = kickHit ? 0.024 : 0.006;
         g.gain.setValueAtTime(0.002, t);
-        g.gain.linearRampToValueAtTime(isMenuGroove ? 0.16 : 0.24, t + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.55);
+        g.gain.linearRampToValueAtTime(isMenuGroove ? 0.21 : 0.30, t + attackDelay);
+        g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.6);
         osc.connect(lp);
         oscDetune.connect(lp);
         lp.connect(g);
@@ -661,16 +688,43 @@ class MusicEngine {
         osc.start(t);
         oscDetune.start(t);
         sub.start(t);
-        osc.stop(t + stepDur * 1.6);
-        oscDetune.stop(t + stepDur * 1.6);
-        sub.stop(t + stepDur * 1.6);
-        this.cleanupSynthNodes(osc, [osc, oscDetune, sub, lp, g], Math.ceil(stepDur * 1600) + 120);
+        osc.stop(t + stepDur * 1.65);
+        oscDetune.stop(t + stepDur * 1.65);
+        sub.stop(t + stepDur * 1.65);
+        this.cleanupSynthNodes(osc, [osc, oscDetune, sub, lp, g], Math.ceil(stepDur * 1650) + 120);
       }
 
-      // 5. Atmospheric Nightdrive Minor Wave Arp Pulse (dark midnight highway momentum)
+      // 5. Nocturnal Nightdrive Wide Supersaw Pad (atmospheric midnight highway wave)
+      if (s === 0 || s === 8) {
+        const rootMidi = (bassSeq[0] > 0 ? bassSeq[0] : 36) + 24 + (bar === 3 ? 3 : bar === 2 ? -2 : 0);
+        const chordIntervals = [0, 3, 7, 10];
+        chordIntervals.forEach((iv) => {
+          const cf = 440 * Math.pow(2, (rootMidi + iv - 69) / 12);
+          const padOsc = ctx.createOscillator();
+          const padFilter = ctx.createBiquadFilter();
+          const padGain = ctx.createGain();
+          padOsc.type = 'sawtooth';
+          padOsc.frequency.setValueAtTime(cf, t);
+          padFilter.type = 'lowpass';
+          padFilter.frequency.setValueAtTime(isMenuGroove ? 920 : 1280, t);
+          padFilter.frequency.exponentialRampToValueAtTime(340, t + stepDur * 6.5);
+          padFilter.Q.value = 1.0;
+          padGain.gain.setValueAtTime(0.001, t);
+          padGain.gain.linearRampToValueAtTime(isMenuGroove ? 0.032 : 0.044, t + 0.04);
+          padGain.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 7.2);
+          padOsc.connect(padFilter);
+          padFilter.connect(padGain);
+          padGain.connect(bus);
+          padOsc.start(t);
+          padOsc.stop(t + stepDur * 7.5);
+          this.cleanupSynthNodes(padOsc, [padOsc, padFilter, padGain], Math.ceil(stepDur * 7500) + 120);
+        });
+      }
+
+      // 6. Warm Mid-Register Nightdrive Rolling Arp Pulse (zero shrill high-octave treble)
       if (s % 2 === 0) {
         const arpOffset = [0, 7, 12, 15][(s / 2) % 4];
-        const arpMidi = (bassSeq[0] > 0 ? bassSeq[0] : 36) + 24 + arpOffset + (bar === 3 ? 3 : 0);
+        const arpMidi = (bassSeq[0] > 0 ? bassSeq[0] : 36) + 12 + arpOffset + (bar === 3 ? 3 : 0);
         const arpFreq = 440 * Math.pow(2, (arpMidi - 69) / 12);
         const a1 = ctx.createOscillator();
         const a2 = ctx.createOscillator();
@@ -681,12 +735,12 @@ class MusicEngine {
         a1.frequency.setValueAtTime(arpFreq, t);
         a2.frequency.setValueAtTime(arpFreq * 1.005, t);
         aFilter.type = 'lowpass';
-        aFilter.frequency.setValueAtTime(isMenuGroove ? 1200 : 1850 + (this.pursuitActive ? this.heatLevel * 140 : 0), t);
-        aFilter.frequency.exponentialRampToValueAtTime(480, t + stepDur * 1.8);
-        aFilter.Q.value = 1.8;
+        aFilter.frequency.setValueAtTime(isMenuGroove ? 780 : 1120 + (this.pursuitActive ? this.heatLevel * 85 : 0), t);
+        aFilter.frequency.exponentialRampToValueAtTime(340, t + stepDur * 1.85);
+        aFilter.Q.value = 1.6;
         ag.gain.setValueAtTime(0.001, t);
-        ag.gain.linearRampToValueAtTime(isMenuGroove ? 0.048 : 0.068, t + 0.014);
-        ag.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.85);
+        ag.gain.linearRampToValueAtTime(isMenuGroove ? 0.068 : 0.095, t + 0.015);
+        ag.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.88);
         a1.connect(aFilter);
         a2.connect(aFilter);
         aFilter.connect(ag);
@@ -698,39 +752,40 @@ class MusicEngine {
         this.cleanupSynthNodes(a1, [a1, a2, aFilter, ag], Math.ceil(stepDur * 1900) + 120);
       }
 
-      // 6. Authentic Metallic TR-808 Drift Phonk Cowbell Lead (1:1.483 inharmonic square pair)
+      // 7. Hypnotic Dark Nightdrive Analog Synth Lead (warm low-mid saw/triangle wave, zero cowbell pips)
       const leadMidi = leadSeq[s];
-      if (leadMidi > 0 && (!isMenuGroove || s % 2 === 0)) {
-        const transpose = bar === 3 && s >= 8 ? 3 : 0;
-        const f1 = 440 * Math.pow(2, (leadMidi + transpose - 69) / 12);
-        const f2 = f1 * 1.483;
+      if (leadMidi > 0 && s % 2 === 0) {
+        const transposedMidi = (leadMidi > 64 ? leadMidi - 12 : leadMidi) + (bar === 3 && s >= 8 ? 3 : 0);
+        const f1 = 440 * Math.pow(2, (transposedMidi - 69) / 12);
+        const f2 = f1 * 1.005;
         const o1 = ctx.createOscillator();
         const o2 = ctx.createOscillator();
-        const bp = ctx.createBiquadFilter();
+        const lp = ctx.createBiquadFilter();
         const lg = ctx.createGain();
-        o1.type = 'square';
-        o2.type = 'square';
+        o1.type = 'sawtooth';
+        o2.type = 'triangle';
         o1.frequency.setValueAtTime(f1, t);
         o2.frequency.setValueAtTime(f2, t);
-        bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(
-          isMenuGroove ? 1360 : 1900 + (this.pursuitActive ? this.heatLevel * 185 : 0),
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(
+          isMenuGroove ? 780 : 1080 + (this.pursuitActive ? this.heatLevel * 95 : 0),
           t,
         );
-        bp.Q.value = 2.2;
-        const amp = isMenuGroove ? 0.058 : this.pursuitActive ? 0.105 : 0.088;
+        lp.frequency.exponentialRampToValueAtTime(320, t + stepDur * 2.1);
+        lp.Q.value = 1.35;
+        const amp = isMenuGroove ? 0.062 : this.pursuitActive ? 0.105 : 0.088;
         lg.gain.setValueAtTime(0.001, t);
-        lg.gain.linearRampToValueAtTime(amp, t + 0.005);
-        lg.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.35);
-        o1.connect(bp);
-        o2.connect(bp);
-        bp.connect(lg);
+        lg.gain.linearRampToValueAtTime(amp, t + 0.022);
+        lg.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 2.15);
+        o1.connect(lp);
+        o2.connect(lp);
+        lp.connect(lg);
         lg.connect(drive);
         o1.start(t);
         o2.start(t);
-        o1.stop(t + stepDur * 1.45);
-        o2.stop(t + stepDur * 1.45);
-        this.cleanupSynthNodes(o1, [o1, o2, bp, lg], Math.ceil(stepDur * 1450) + 120);
+        o1.stop(t + stepDur * 2.2);
+        o2.stop(t + stepDur * 2.2);
+        this.cleanupSynthNodes(o1, [o1, o2, lp, lg], Math.ceil(stepDur * 2250) + 120);
       }
 
       this.synthNextTime += stepDur;

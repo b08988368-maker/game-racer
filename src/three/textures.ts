@@ -229,25 +229,25 @@ export function createCurbTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   // Outer paved runoff shoulder + bold FIA red/white apex rumble blocks
-  ctx.fillStyle = '#1E232D';
+  ctx.fillStyle = '#18202C';
   ctx.fillRect(0, 0, 128, 256);
 
   for (let y = 0; y < 256; y += 64) {
-    ctx.fillStyle = y % 128 === 0 ? '#DC2626' : '#F8FAFC';
+    ctx.fillStyle = y % 128 === 0 ? '#EF4444' : '#FFFFFF';
     ctx.fillRect(0, y, 52, 64);
     ctx.fillRect(76, y, 52, 64);
   }
 
   // Rumble groove ribs on curb edge
-  ctx.fillStyle = 'rgba(9, 11, 16, 0.35)';
+  ctx.fillStyle = 'rgba(9, 11, 16, 0.30)';
   for (let y = 0; y < 256; y += 16) {
     ctx.fillRect(0, y, 128, 4);
   }
 
-  // Subtle amber safety pin-stripe along inner asphalt transition
-  ctx.fillStyle = '#F59E0B';
-  ctx.fillRect(52, 0, 4, 256);
-  ctx.fillRect(72, 0, 4, 256);
+  // Vivid gold safety pin-stripe along inner asphalt transition
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(52, 0, 5, 256);
+  ctx.fillRect(71, 0, 5, 256);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -593,18 +593,174 @@ export function createStartBannerTexture(maxAnisotropy: number): THREE.CanvasTex
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0D0E12';
+  const bgGrad = ctx.createLinearGradient(0, 0, 1024, 192);
+  bgGrad.addColorStop(0, '#0B1120');
+  bgGrad.addColorStop(0.5, '#1E1B4B');
+  bgGrad.addColorStop(1, '#0F172A');
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 1024, 192);
 
-  ctx.fillStyle = '#F59E0B';
-  ctx.fillRect(0, 0, 1024, 16);
-  ctx.fillRect(0, 176, 1024, 16);
+  // Vivid gold & electric cyan header/footer framing bands
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(0, 0, 1024, 14);
+  ctx.fillRect(0, 178, 1024, 14);
+  ctx.fillStyle = '#22D3EE';
+  ctx.fillRect(0, 14, 1024, 5);
+  ctx.fillRect(0, 173, 1024, 5);
 
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = 'bold 72px sans-serif';
+  // Crisp checkered wing flags on left & right ends
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      ctx.fillStyle = (row + col) % 2 === 0 ? '#FFFFFF' : '#090D16';
+      ctx.fillRect(16 + col * 24, 28 + row * 34, 24, 34);
+      ctx.fillRect(912 + col * 24, 28 + row * 34, 24, 34);
+    }
+  }
+
+  ctx.fillStyle = '#FACC15';
+  ctx.font = 'bold 24px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ROCKPORT // MOST WANTED', 512, 98);
+  ctx.fillText('START // FINISH', 512, 54);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 62px sans-serif';
+  ctx.fillText('ROCKPORT // MOST WANTED', 512, 118);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createCheckeredFinishLineTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#090C12';
+  ctx.fillRect(0, 0, 1024, 192);
+
+  // Outer crimson & gold FIA edge timing borders
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(0, 0, 1024, 14);
+  ctx.fillRect(0, 178, 1024, 14);
+
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(0, 14, 1024, 10);
+  ctx.fillRect(0, 168, 1024, 10);
+
+  // Seamless 3-row high-contrast checkerboard strip (zero gaps or Z-fighting)
+  const cols = 32;
+  const rows = 3;
+  const tileW = 1024 / cols;
+  const tileH = 144 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = (r + c) % 2 === 0 ? '#FFFFFF' : '#0B0F17';
+      ctx.fillRect(c * tileW, 24 + r * tileH, tileW + 0.5, tileH + 0.5);
+    }
+  }
+
+  // Thin glowing cyan timing beam along exact finish plane
+  ctx.fillStyle = 'rgba(34, 211, 238, 0.72)';
+  ctx.fillRect(0, 93, 1024, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createGridStallTexture(
+  maxAnisotropy: number,
+  slotLabel: string,
+  isPole = false,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 256, 384);
+
+  // Subtle dark asphalt backing inside stall so markings pop in bright daylight & dusk
+  ctx.fillStyle = isPole ? 'rgba(15, 23, 42, 0.42)' : 'rgba(15, 23, 42, 0.32)';
+  ctx.fillRect(22, 18, 212, 344);
+
+  const accent = isPole ? '#FACC15' : '#38BDF8';
+  const mainLine = '#FFFFFF';
+
+  // Crisp F1-style U-shaped grid stall box (thick front stop line + side rails)
+  ctx.fillStyle = mainLine;
+  ctx.fillRect(22, 18, 212, 18); // Front stop line
+  ctx.fillRect(22, 18, 16, 265); // Left bracket rail
+  ctx.fillRect(218, 18, 16, 265); // Right bracket rail
+
+  // Colored corner highlights on front stop edge
+  ctx.fillStyle = accent;
+  ctx.fillRect(22, 36, 212, 8);
+  ctx.fillRect(22, 265, 16, 24);
+  ctx.fillRect(218, 265, 16, 24);
+
+  // Subtle forward launch chevrons inside box
+  ctx.strokeStyle = isPole ? 'rgba(250, 204, 21, 0.55)' : 'rgba(56, 189, 248, 0.52)';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'square';
+  [120, 178].forEach((cy) => {
+    ctx.beginPath();
+    ctx.moveTo(84, cy + 28);
+    ctx.lineTo(128, cy);
+    ctx.lineTo(172, cy + 28);
+    ctx.stroke();
+  });
+
+  // Grid slot numeral (P1..P4) cleanly painted near rear of stall
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 58px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(slotLabel, 128, 304);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createLaunchLineTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 1024, 128);
+
+  // Dark contrast tarmac band behind start line text
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.65)';
+  ctx.fillRect(0, 18, 1024, 92);
+
+  // Crisp gold & white transverse starting-grid threshold stripe
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(0, 12, 1024, 10);
+  ctx.fillStyle = '#22D3EE';
+  ctx.fillRect(0, 106, 1024, 8);
+
+  // Side chevron launch markers
+  ctx.fillStyle = '#FACC15';
+  for (let x = 24; x < 220; x += 48) {
+    ctx.fillRect(x, 42, 26, 44);
+    ctx.fillRect(1024 - x - 26, 42, 26, 44);
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 50px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('START // LAUNCH GRID', 512, 64);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -622,19 +778,22 @@ export function createHighwaySignTexture(
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#064E3B';
+  const grad = ctx.createLinearGradient(0, 0, 512, 192);
+  grad.addColorStop(0, '#047857');
+  grad.addColorStop(1, '#065F46');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 192);
 
-  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeStyle = '#6EE7B7';
   ctx.lineWidth = 8;
   ctx.strokeRect(10, 10, 492, 172);
 
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 42px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(title, 256, 84);
 
-  ctx.fillStyle = '#FBBF24';
+  ctx.fillStyle = '#FACC15';
   ctx.font = 'bold 26px sans-serif';
   ctx.fillText(subtitle, 256, 142);
 
@@ -651,21 +810,25 @@ export function createBillboardTexture(maxAnisotropy: number, subtitle = 'ROCKPO
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 512, 256);
-  grad.addColorStop(0, '#11131A');
-  grad.addColorStop(1, '#78350F');
+  grad.addColorStop(0, '#1E1B4B');
+  grad.addColorStop(0.55, '#9A3412');
+  grad.addColorStop(1, '#BE185D');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  ctx.strokeStyle = '#F59E0B';
+  ctx.strokeStyle = '#FACC15';
   ctx.lineWidth = 10;
   ctx.strokeRect(10, 10, 492, 236);
+  ctx.strokeStyle = '#22D3EE';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(20, 20, 472, 216);
 
-  ctx.fillStyle = '#F59E0B';
+  ctx.fillStyle = '#FACC15';
   ctx.font = 'bold 54px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('MOST WANTED', 256, 110);
 
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 28px sans-serif';
   ctx.fillText(subtitle, 256, 168);
 

@@ -16,10 +16,14 @@ import { SettingsModal } from './components/SettingsModal';
 import { DEFAULT_AI_SETTINGS } from './config/aiConfig';
 import { HANDLING_PRESETS, HandlingMode } from './config/physicsConfig';
 import {
+  AudioSettings,
   ControlAction,
+  FpsMode,
+  getDefaultAudioSettings,
   getDefaultControlBindings,
   GraphicsQuality,
   loadDriverSettings,
+  normalizeAudioSettings,
   PersistedDriverSettings,
   saveDriverSettings,
   TouchControlsMode,
@@ -29,11 +33,11 @@ import {
   CARS,
   getDefaultCarConfig,
   getDefaultCareerProfile,
+  getPartUpgradeCost,
   isTierBossUnlocked,
   MAX_UPGRADE_LEVEL,
   normalizeCarConfig,
   TOTAL_BLACKLIST_RANKS,
-  UPGRADE_COST,
 } from './data/gameData';
 import {
   fetchRapSheetLeaderboard,
@@ -49,7 +53,9 @@ import { RacingEngine, RaceStartParams } from './three/RacingEngine';
 import {
   AssistSettings,
   BlacklistRival,
+  CameraMode,
   CareerProfile,
+  DifficultyOverride,
   EnvironmentId,
   GarageCameraPreset,
   GarageCarConfig,
@@ -119,6 +125,84 @@ function loadLocalGarage(): Record<string, GarageCarConfig> {
   return { cobalt_gt: getDefaultCarConfig('cobalt_gt') };
 }
 
+function getGarageUpgradeScore(cfg?: Partial<GarageCarConfig>): number {
+  if (!cfg) return 0;
+  return (
+    (cfg.engineLevel ?? 1) +
+    (cfg.turboLevel ?? 1) +
+    (cfg.nitrousLevel ?? 1) +
+    (cfg.tiresLevel ?? 1)
+  );
+}
+
+function mergeCareerProfiles(local: CareerProfile, cloud: CareerProfile): CareerProfile {
+  const ownedSet = new Set<string>(['cobalt_gt', ...(cloud.ownedCarIds ?? []), ...(local.ownedCarIds ?? [])]);
+  const wonTracksSet = new Set<string>([...(cloud.wonTrackIds ?? []), ...(local.wonTrackIds ?? [])]);
+  const missionsSet = new Set<string>([
+    ...(cloud.completedMissionIds ?? []),
+    ...(local.completedMissionIds ?? []),
+  ]);
+  const bestLapMs =
+    local.bestLapMs > 0 && cloud.bestLapMs > 0
+      ? Math.min(local.bestLapMs, cloud.bestLapMs)
+      : Math.max(local.bestLapMs, cloud.bestLapMs);
+  const selectedCarId =
+    local.selectedCarId && ownedSet.has(local.selectedCarId) && local.selectedCarId !== 'cobalt_gt'
+      ? local.selectedCarId
+      : cloud.selectedCarId && ownedSet.has(cloud.selectedCarId)
+        ? cloud.selectedCarId
+        : ownedSet.has(local.selectedCarId)
+          ? local.selectedCarId
+          : 'cobalt_gt';
+
+  return {
+    ...cloud,
+    uid: cloud.uid || local.uid,
+    driverName: cloud.driverName && cloud.driverName !== 'Street Racer' ? cloud.driverName : local.driverName,
+    cash: Math.max(local.cash, cloud.cash),
+    totalBounty: Math.max(local.totalBounty, cloud.totalBounty),
+    blacklistDefeated: Math.max(local.blacklistDefeated, cloud.blacklistDefeated),
+    racesWon: Math.max(local.racesWon, cloud.racesWon),
+    copsTakedowns: Math.max(local.copsTakedowns, cloud.copsTakedowns),
+    bestLapMs,
+    highestHeat: Math.max(local.highestHeat, cloud.highestHeat),
+    selectedCarId,
+    ownedCarIds: Array.from(ownedSet),
+    wonTrackIds: Array.from(wonTracksSet),
+    completedMissionIds: Array.from(missionsSet),
+  };
+}
+
+function mergeGarageConfigs(
+  localGarage: Record<string, GarageCarConfig>,
+  cloudGarage: Record<string, GarageCarConfig>,
+  uid: string,
+): Record<string, GarageCarConfig> {
+  const merged: Record<string, GarageCarConfig> = {};
+  const allCarIds = new Set<string>([...Object.keys(localGarage), ...Object.keys(cloudGarage)]);
+  for (const carId of allCarIds) {
+    const loc = localGarage[carId];
+    const cld = cloudGarage[carId];
+    if (loc && cld) {
+      const winner = getGarageUpgradeScore(loc) > getGarageUpgradeScore(cld) ? loc : cld;
+      merged[carId] = normalizeCarConfig(
+        {
+          ...winner,
+          engineLevel: Math.max(loc.engineLevel, cld.engineLevel),
+          turboLevel: Math.max(loc.turboLevel, cld.turboLevel),
+          nitrousLevel: Math.max(loc.nitrousLevel, cld.nitrousLevel),
+          tiresLevel: Math.max(loc.tiresLevel, cld.tiresLevel),
+        },
+        carId,
+        uid,
+      );
+    } else {
+      merged[carId] = normalizeCarConfig(loc ?? cld, carId, uid);
+    }
+  }
+  return merged;
+}
+
 function GameRoot() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RacingEngine | null>(null);
@@ -130,8 +214,6 @@ function GameRoot() {
   );
   const [activeTab, setActiveTab] = useState<MenuTab>('missions');
   const [paused, setPaused] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [musicMuted, setMusicMuted] = useState(false);
   const [currentTrackLabel, setCurrentTrackLabel] = useState(() => musicEngine.getCurrentTrackLabel());
   const [showDebug, setShowDebug] = useState(false);
   const [aiDebugOpen, setAiDebugOpen] = useState(false);
@@ -297,19 +379,26 @@ function GameRoot() {
       onAutoPause: () => setPaused(true),
       onGamepadChange: (connected, id) => setGamepadState({ connected, id }),
       onGarageDyno: (d) => setDynoTelemetry(d),
+      onCameraModeChange: (cameraMode) => setDriverSettings((prev) => ({ ...prev, cameraMode })),
     });
     engine.setAeLookEnabled(aeLookEnabled);
     engine.setHandlingMode(driverSettings.handlingMode);
     engine.setAssists(driverSettings.assists);
     engine.setPhysicsTuning(driverSettings.tuning);
     engine.setGraphicsQuality(driverSettings.graphicsQuality);
+    engine.setFpsMode(driverSettings.fpsMode);
+    engine.setCameraMode(driverSettings.cameraMode);
     engine.setControlBindings(driverSettings.controlBindings);
+    engine.setDifficultyMode(driverSettings.difficultyMode);
     engine.setAiSettings(DEFAULT_AI_SETTINGS);
     engine.setShowGhost(driverSettings.showGhost);
     engine.setSkipCountdownOnRestart(driverSettings.skipCountdownOnRestart);
     engine.setWeatherMode(driverSettings.weatherMode);
     engine.setDynamicDayNight(driverSettings.dynamicDayNight);
     engine.setPoliceEnabled(driverSettings.policeEnabled);
+    soundEngine.applyAudioSettings(driverSettings.audio);
+    musicEngine.setMusicVolume(driverSettings.audio.musicVolume);
+    musicEngine.setMusicMuted(driverSettings.audio.musicMuted);
     engineRef.current = engine;
 
     const spec = CARS.find((c) => c.id === profileRef.current.selectedCarId) ?? CARS[0];
@@ -321,6 +410,7 @@ function GameRoot() {
         trackId: 'rockport_loop',
         environment: 'auto',
         patrolsEnabled: driverSettings.policeEnabled,
+        difficultyOverride: driverSettings.difficultyMode,
         playerSpec: spec,
         playerConfig: cfg,
       };
@@ -351,16 +441,22 @@ function GameRoot() {
     document.body.dataset.state = state;
   }, [screen, paused, raceResult, outroRevealReady]);
 
-  // Persist & sync U1/U2/U3 driver settings to RacingEngine whenever updated
+  // Persist & sync U1/U2/U3 driver settings + Audio mix to engines whenever updated
   useEffect(() => {
     saveDriverSettings(driverSettings);
+    soundEngine.applyAudioSettings(driverSettings.audio);
+    musicEngine.setMusicVolume(driverSettings.audio.musicVolume);
+    musicEngine.setMusicMuted(driverSettings.audio.musicMuted);
     const engine = engineRef.current;
     if (!engine) return;
     engine.setHandlingMode(driverSettings.handlingMode);
     engine.setAssists(driverSettings.assists);
     engine.setPhysicsTuning(driverSettings.tuning);
     engine.setGraphicsQuality(driverSettings.graphicsQuality);
+    engine.setFpsMode(driverSettings.fpsMode);
+    engine.setCameraMode(driverSettings.cameraMode);
     engine.setControlBindings(driverSettings.controlBindings);
+    engine.setDifficultyMode(driverSettings.difficultyMode);
     engine.setAiSettings(DEFAULT_AI_SETTINGS);
     engine.setShowGhost(driverSettings.showGhost);
     engine.setSkipCountdownOnRestart(driverSettings.skipCountdownOnRestart);
@@ -407,7 +503,30 @@ function GameRoot() {
     return () => window.clearTimeout(timer);
   }, [raceResult]);
 
-  // Firebase Auth listener
+  // Guarantee local progress flush when tab hides or closes
+  useEffect(() => {
+    const flushProgress = () => {
+      try {
+        localStorage.setItem(LOCAL_CAREER_KEY, JSON.stringify(profileRef.current));
+        localStorage.setItem(LOCAL_GARAGE_KEY, JSON.stringify(garageConfigsRef.current));
+      } catch {
+        // ignore quota errors
+      }
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushProgress();
+    };
+    window.addEventListener('beforeunload', flushProgress);
+    window.addEventListener('pagehide', flushProgress);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushProgress);
+      window.removeEventListener('pagehide', flushProgress);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
+
+  // Firebase Auth listener (merges local guest progress non-destructively with cloud profile)
   useEffect(() => {
     const unsub = subscribeAuth(async (user) => {
       setAuthUser(user);
@@ -415,8 +534,22 @@ function GameRoot() {
         setAuthBusy(true);
         try {
           const cloud = await loadCloudCareer(user);
-          setProfile(cloud.profile);
-          setGarageConfigs((prev) => ({ ...prev, ...cloud.garage }));
+          const mergedProfile = mergeCareerProfiles(profileRef.current, cloud.profile);
+          const mergedGarage = mergeGarageConfigs(garageConfigsRef.current, cloud.garage, user.uid);
+          setProfile(mergedProfile);
+          setGarageConfigs(mergedGarage);
+          try {
+            localStorage.setItem(LOCAL_CAREER_KEY, JSON.stringify(mergedProfile));
+            localStorage.setItem(LOCAL_GARAGE_KEY, JSON.stringify(mergedGarage));
+          } catch {
+            // ignore quota errors
+          }
+          void saveCloudCareer(mergedProfile);
+          for (const [carId, cfg] of Object.entries(mergedGarage)) {
+            if (!cloud.garage[carId] || getGarageUpgradeScore(cfg) > getGarageUpgradeScore(cloud.garage[carId])) {
+              void saveCloudCarConfig(user.uid, cfg);
+            }
+          }
           void refreshLeaderboard();
         } catch {
           // fallback gracefully if offline
@@ -457,33 +590,58 @@ function GameRoot() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [screen, raceResult, settingsOpen]);
 
-  const handleToggleMute = () => {
-    soundEngine.init();
-    const next = !muted;
-    soundEngine.setMuted(next);
-    setMuted(next);
-  };
+  const muted = driverSettings.audio.masterMuted;
+  const musicMuted = driverSettings.audio.musicMuted;
 
-  const handleToggleMusicMute = () => {
+  const handleToggleMute = useCallback(() => {
     soundEngine.init();
-    const next = !musicMuted;
-    musicEngine.setMusicMuted(next);
-    setMusicMuted(next);
-  };
+    setDriverSettings((prev) => ({
+      ...prev,
+      audio: {
+        ...prev.audio,
+        masterMuted: !prev.audio.masterMuted,
+      },
+    }));
+  }, []);
 
-  const handleSkipTrack = () => {
+  const handleToggleMusicMute = useCallback(() => {
+    soundEngine.init();
+    setDriverSettings((prev) => ({
+      ...prev,
+      audio: {
+        ...prev.audio,
+        musicMuted: !prev.audio.musicMuted,
+      },
+    }));
+  }, []);
+
+  const handleUpdateAudioSettings = useCallback((patch: Partial<AudioSettings>) => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      audio: normalizeAudioSettings({ ...prev.audio, ...patch }),
+    }));
+  }, []);
+
+  const handleResetAudioSettings = useCallback(() => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      audio: getDefaultAudioSettings(),
+    }));
+  }, []);
+
+  const handleSkipTrack = useCallback(() => {
     soundEngine.init();
     const label = engineRef.current ? engineRef.current.skipMusicTrack() : musicEngine.nextTrack();
     setCurrentTrackLabel(label);
-  };
+  }, []);
 
-  const handleSelectTrackIdx = (idx: number) => {
+  const handleSelectTrackIdx = useCallback((idx: number) => {
     soundEngine.init();
     const label = engineRef.current ? engineRef.current.selectMusicTrack(idx) : musicEngine.selectTrack(idx);
     setCurrentTrackLabel(label);
-  };
+  }, []);
 
-  const handleToggleAeLook = () => {
+  const handleToggleAeLook = useCallback(() => {
     soundEngine.init();
     soundEngine.triggerUiClick();
     setAeLookEnabled((prev) => {
@@ -506,7 +664,7 @@ function GameRoot() {
       }));
       return next;
     });
-  };
+  }, []);
 
   const handleSelectHandlingMode = (mode: HandlingMode) => {
     const preset = HANDLING_PRESETS[mode];
@@ -553,9 +711,25 @@ function GameRoot() {
     setDriverSettings((prev) => ({ ...prev, graphicsQuality }));
   };
 
-  const handleChangeTouchControlsMode = (touchControlsMode: TouchControlsMode) => {
+  const handleChangeDifficultyMode = useCallback((difficultyMode: DifficultyOverride) => {
+    setDriverSettings((prev) => ({ ...prev, difficultyMode }));
+  }, []);
+
+  const handleChangeFpsMode = useCallback((fpsMode: FpsMode) => {
+    setDriverSettings((prev) => ({ ...prev, fpsMode }));
+  }, []);
+
+  const handleChangeCameraMode = useCallback(
+    (cameraMode: CameraMode) => {
+      setDriverSettings((prev) => ({ ...prev, cameraMode }));
+      engineRef.current?.setCameraMode(cameraMode, screen === 'race');
+    },
+    [screen],
+  );
+
+  const handleChangeTouchControlsMode = useCallback((touchControlsMode: TouchControlsMode) => {
     setDriverSettings((prev) => ({ ...prev, touchControlsMode }));
-  };
+  }, []);
 
   const handleUpdateBinding = useCallback(
     (action: ControlAction, slot: 'primary' | 'secondary', code: string | undefined) => {
@@ -573,41 +747,72 @@ function GameRoot() {
     [],
   );
 
-  const handleResetBindings = () => {
+  const handleResetBindings = useCallback(() => {
     setDriverSettings((prev) => ({
       ...prev,
       controlBindings: getDefaultControlBindings(aeLookEnabled),
     }));
-  };
+  }, [aeLookEnabled]);
 
-  const handleToggleShowGhost = () => {
+  const handleToggleShowGhost = useCallback(() => {
     setDriverSettings((prev) => ({ ...prev, showGhost: !prev.showGhost }));
-  };
+  }, []);
 
-  const handleToggleSkipCountdown = () => {
+  const handleToggleSkipCountdown = useCallback(() => {
     setDriverSettings((prev) => ({ ...prev, skipCountdownOnRestart: !prev.skipCountdownOnRestart }));
-  };
+  }, []);
 
-  const handleChangeWeatherMode = (weatherMode: WeatherMode) => {
+  const handleChangeWeatherMode = useCallback((weatherMode: WeatherMode) => {
     setDriverSettings((prev) => ({ ...prev, weatherMode }));
-  };
+  }, []);
 
-  const handleToggleDynamicDayNight = () => {
+  const handleToggleDynamicDayNight = useCallback(() => {
     setDriverSettings((prev) => ({ ...prev, dynamicDayNight: !prev.dynamicDayNight }));
-  };
+  }, []);
 
-  const handleTogglePoliceEnabled = () => {
+  const handleTogglePoliceEnabled = useCallback(() => {
     setDriverSettings((prev) => ({ ...prev, policeEnabled: !prev.policeEnabled }));
-  };
+  }, []);
 
-  const handleInstantRestart = () => {
+  const handleInstantRestart = useCallback(() => {
     setRaceResult(null);
     setIsNewGhostRecord(false);
     setGhostCopied(false);
     setOutroRevealReady(false);
     setPaused(false);
     engineRef.current?.instantRestartRace();
-  };
+  }, []);
+
+  const handleToggleTuning = useCallback(() => setTuningOpen((prev) => !prev), []);
+  const handleToggleDebug = useCallback(() => setShowDebug((prev) => !prev), []);
+  const handleToggleAiDebug = useCallback(() => setAiDebugOpen((prev) => !prev), []);
+  const handleRewind = useCallback(() => {
+    soundEngine.init();
+    engineRef.current?.triggerRewind();
+  }, []);
+  const handleOpenSettingsPaused = useCallback(() => {
+    setPaused(true);
+    engineRef.current?.setPaused(true);
+    setSettingsOpen(true);
+  }, []);
+  const handleCycleCamera = useCallback(() => engineRef.current?.cycleCameraMode(), []);
+  const handleSkipIntro = useCallback(() => engineRef.current?.skipIntro(), []);
+  const handlePauseRace = useCallback(() => {
+    setPaused(true);
+    engineRef.current?.setPaused(true);
+  }, []);
+  const handleFinishFreeroam = useCallback(() => engineRef.current?.finishFreeroamEarly(), []);
+  const handleTouchInput = useCallback(
+    (
+      key: 'throttle' | 'brake' | 'left' | 'right' | 'nitrous' | 'speedbreaker' | 'handbrake',
+      down: boolean,
+    ) => {
+      if (!engineRef.current) return;
+      soundEngine.init();
+      engineRef.current.input[key] = down;
+    },
+    [],
+  );
 
   const handleExportCurrentGhost = async () => {
     const json = engineRef.current?.exportBestGhostJson();
@@ -702,7 +907,7 @@ function GameRoot() {
     const curCfg = normalizeCarConfig(garageConfigs[carId], carId, profile.uid);
     const curLvl = curCfg[part];
     if (curLvl >= MAX_UPGRADE_LEVEL) return;
-    const cost = UPGRADE_COST[curLvl];
+    const cost = getPartUpgradeCost(carId, curLvl);
     if (profile.cash < cost) return;
 
     const nextCfg: GarageCarConfig = { ...curCfg, [part]: curLvl + 1 };
@@ -764,6 +969,7 @@ function GameRoot() {
       trackId,
       environment,
       patrolsEnabled: patrolsEnabled && (driverSettings.policeEnabled || isMandatoryPursuit),
+      difficultyOverride: driverSettings.difficultyMode,
       playerSpec: spec,
       playerConfig: cfg,
       rival,
@@ -820,6 +1026,8 @@ function GameRoot() {
           dynoTelemetry={dynoTelemetry}
           onSetGarageDynoMode={handleSetGarageDynoMode}
           onTriggerGarageDynoAction={handleTriggerGarageDynoAction}
+          difficultyMode={driverSettings.difficultyMode}
+          onChangeDifficultyMode={handleChangeDifficultyMode}
           onOpenSettings={() => setSettingsOpen(true)}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
@@ -843,38 +1051,28 @@ function GameRoot() {
           aiDebugOpen={aiDebugOpen}
           tuningOpen={tuningOpen}
           aeLookEnabled={aeLookEnabled}
+          fpsMode={driverSettings.fpsMode}
+          cameraMode={driverSettings.cameraMode}
           touchControlsMode={driverSettings.touchControlsMode}
           controlBindings={driverSettings.controlBindings}
+          onChangeFpsMode={handleChangeFpsMode}
+          onChangeCameraMode={handleChangeCameraMode}
           onToggleAeLook={handleToggleAeLook}
-          onToggleTuning={() => setTuningOpen((prev) => !prev)}
-          onToggleDebug={() => setShowDebug((prev) => !prev)}
-          onToggleAiDebug={() => setAiDebugOpen((prev) => !prev)}
+          onToggleTuning={handleToggleTuning}
+          onToggleDebug={handleToggleDebug}
+          onToggleAiDebug={handleToggleAiDebug}
           onToggleGhost={handleToggleShowGhost}
-          onRewind={() => {
-            soundEngine.init();
-            engineRef.current?.triggerRewind();
-          }}
+          onRewind={handleRewind}
           onInstantRestart={handleInstantRestart}
-          onOpenSettings={() => {
-            setPaused(true);
-            engineRef.current?.setPaused(true);
-            setSettingsOpen(true);
-          }}
+          onOpenSettings={handleOpenSettingsPaused}
           onToggleMute={handleToggleMute}
           onToggleMusicMute={handleToggleMusicMute}
           onSkipTrack={handleSkipTrack}
-          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
-          onSkipIntro={() => engineRef.current?.skipIntro()}
-          onPause={() => {
-            setPaused(true);
-            engineRef.current?.setPaused(true);
-          }}
-          onFinishFreeroam={() => engineRef.current?.finishFreeroamEarly()}
-          onTouchInput={(key, down) => {
-            if (!engineRef.current) return;
-            soundEngine.init();
-            engineRef.current.input[key] = down;
-          }}
+          onCycleCamera={handleCycleCamera}
+          onSkipIntro={handleSkipIntro}
+          onPause={handlePauseRace}
+          onFinishFreeroam={handleFinishFreeroam}
+          onTouchInput={handleTouchInput}
         />
       )}
 
@@ -894,6 +1092,10 @@ function GameRoot() {
       {screen === 'race' && paused && !settingsOpen && !raceResult && (
         <PauseModal
           aeLookEnabled={aeLookEnabled}
+          fpsMode={driverSettings.fpsMode}
+          cameraMode={driverSettings.cameraMode}
+          onChangeFpsMode={handleChangeFpsMode}
+          onChangeCameraMode={handleChangeCameraMode}
           onToggleAeLook={handleToggleAeLook}
           onOpenTuning={() => {
             setPaused(false);
@@ -926,7 +1128,10 @@ function GameRoot() {
       {settingsOpen && (
         <SettingsModal
           graphicsQuality={driverSettings.graphicsQuality}
+          fpsMode={driverSettings.fpsMode}
+          cameraMode={driverSettings.cameraMode}
           touchControlsMode={driverSettings.touchControlsMode}
+          difficultyMode={driverSettings.difficultyMode}
           handlingMode={driverSettings.handlingMode}
           assists={driverSettings.assists}
           controlBindings={driverSettings.controlBindings}
@@ -936,10 +1141,14 @@ function GameRoot() {
           dynamicDayNight={driverSettings.dynamicDayNight}
           policeEnabled={driverSettings.policeEnabled}
           aeLookEnabled={aeLookEnabled}
+          audioSettings={driverSettings.audio}
           gamepadConnected={gamepadState.connected}
           gamepadId={gamepadState.id}
           onChangeGraphicsQuality={handleChangeGraphicsQuality}
+          onChangeFpsMode={handleChangeFpsMode}
+          onChangeCameraMode={handleChangeCameraMode}
           onChangeTouchControlsMode={handleChangeTouchControlsMode}
+          onChangeDifficultyMode={handleChangeDifficultyMode}
           onSelectHandlingMode={handleSelectHandlingMode}
           onToggleAssist={handleToggleAssist}
           onUpdateBinding={handleUpdateBinding}
@@ -950,6 +1159,8 @@ function GameRoot() {
           onToggleDynamicDayNight={handleToggleDynamicDayNight}
           onTogglePoliceEnabled={handleTogglePoliceEnabled}
           onToggleAeLook={handleToggleAeLook}
+          onUpdateAudioSettings={handleUpdateAudioSettings}
+          onResetAudioSettings={handleResetAudioSettings}
           onCapturingChange={(capturing) => {
             isCapturingKeyRef.current = capturing;
           }}

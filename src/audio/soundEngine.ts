@@ -1,4 +1,9 @@
 import { CarSpec } from '../types/game';
+import {
+  AudioSettings,
+  getDefaultAudioSettings,
+  normalizeAudioSettings,
+} from '../config/settingsConfig';
 import type { ConcreteEngineSoundProfile } from '../three/gameplayUpgrades';
 import {
   clampAudioValue,
@@ -28,122 +33,122 @@ interface EngineAcousticProfile {
 
 const ENGINE_ACOUSTICS: Record<ConcreteEngineSoundProfile, EngineAcousticProfile> = {
   i4_turbo: {
-    mainHarmonics: [1.0, 0.82, 0.56, 0.36, 0.22, 0.12, 0.06],
-    harmHarmonics: [0.48, 0.94, 0.62, 0.32, 0.16],
-    pitchScale: 0.92,
-    detuneRatio: 1.011,
+    mainHarmonics: [1.0, 0.92, 0.76, 0.56, 0.38, 0.24, 0.14],
+    harmHarmonics: [0.58, 1.0, 0.82, 0.52, 0.28],
+    pitchScale: 0.94,
+    detuneRatio: 1.014,
     harmRatio: 1.5,
-    idleChopRate: 15.5,
-    chopIdleDepth: 0.028,
-    chopLoadDepth: 0.014,
-    raspMult: 1.28,
-    hasTurbo: true,
-    isElectric: false,
-    gearWhineBase: 0.008,
-    barkBaseHz: 540,
-    barkRangeHz: 620,
-  },
-  v6_twin_turbo: {
-    mainHarmonics: [1.0, 0.84, 0.72, 0.52, 0.34, 0.20, 0.09],
-    harmHarmonics: [0.58, 0.96, 0.80, 0.48, 0.25],
-    pitchScale: 1.02,
-    detuneRatio: 1.012,
-    harmRatio: 1.5,
-    idleChopRate: 16,
-    chopIdleDepth: 0.025,
-    chopLoadDepth: 0.014,
-    raspMult: 1.34,
-    hasTurbo: true,
-    isElectric: false,
-    gearWhineBase: 0.018,
-    barkBaseHz: 590,
-    barkRangeHz: 680,
-  },
-  v8_muscle: {
-    mainHarmonics: [1.0, 0.98, 0.78, 0.56, 0.36, 0.20, 0.09],
-    harmHarmonics: [0.88, 0.96, 0.74, 0.44, 0.22],
-    pitchScale: 0.64,
-    detuneRatio: 1.02,
-    harmRatio: 1.333,
-    idleChopRate: 10.6,
-    chopIdleDepth: 0.058,
-    chopLoadDepth: 0.02,
-    raspMult: 1.42,
-    hasTurbo: false,
-    isElectric: false,
-    gearWhineBase: 0.011,
-    barkBaseHz: 430,
-    barkRangeHz: 420,
-  },
-  v10_screamer: {
-    mainHarmonics: [0.90, 1.0, 0.88, 0.64, 0.44, 0.26, 0.13],
-    harmHarmonics: [0.46, 0.94, 0.92, 0.58, 0.32],
-    pitchScale: 1.26,
-    detuneRatio: 1.007,
-    harmRatio: 2.0,
-    idleChopRate: 20,
-    chopIdleDepth: 0.016,
-    chopLoadDepth: 0.011,
-    raspMult: 1.36,
-    hasTurbo: false,
-    isElectric: false,
-    gearWhineBase: 0.019,
-    barkBaseHz: 690,
-    barkRangeHz: 780,
-  },
-  v12_hyper: {
-    mainHarmonics: [0.88, 1.0, 0.94, 0.74, 0.52, 0.32, 0.16],
-    harmHarmonics: [0.40, 0.98, 0.94, 0.66, 0.38],
-    pitchScale: 1.4,
-    detuneRatio: 1.006,
-    harmRatio: 2.0,
-    idleChopRate: 22,
-    chopIdleDepth: 0.014,
-    chopLoadDepth: 0.009,
-    raspMult: 1.24,
-    hasTurbo: false,
-    isElectric: false,
-    gearWhineBase: 0.021,
-    barkBaseHz: 740,
-    barkRangeHz: 820,
-  },
-  rotary_brap: {
-    mainHarmonics: [0.98, 0.92, 0.80, 0.66, 0.48, 0.30, 0.15],
-    harmHarmonics: [0.76, 0.98, 0.88, 0.62, 0.34],
-    pitchScale: 1.46,
-    detuneRatio: 1.022,
-    harmRatio: 2.0,
-    idleChopRate: 8.6,
-    chopIdleDepth: 0.075,
-    chopLoadDepth: 0.022,
+    idleChopRate: 16.5,
+    chopIdleDepth: 0.036,
+    chopLoadDepth: 0.018,
     raspMult: 1.48,
     hasTurbo: true,
     isElectric: false,
-    gearWhineBase: 0.015,
-    barkBaseHz: 650,
-    barkRangeHz: 740,
+    gearWhineBase: 0.014,
+    barkBaseHz: 560,
+    barkRangeHz: 720,
   },
-  flat6_gt: {
-    mainHarmonics: [0.98, 0.86, 0.72, 0.54, 0.36, 0.22, 0.10],
-    harmHarmonics: [0.64, 0.92, 0.80, 0.52, 0.28],
-    pitchScale: 1.12,
+  v6_twin_turbo: {
+    mainHarmonics: [1.0, 0.94, 0.86, 0.68, 0.48, 0.30, 0.16],
+    harmHarmonics: [0.68, 1.0, 0.92, 0.64, 0.36],
+    pitchScale: 1.04,
     detuneRatio: 1.015,
     harmRatio: 1.5,
-    idleChopRate: 13.5,
+    idleChopRate: 17.5,
     chopIdleDepth: 0.032,
-    chopLoadDepth: 0.015,
-    raspMult: 1.38,
+    chopLoadDepth: 0.018,
+    raspMult: 1.54,
+    hasTurbo: true,
+    isElectric: false,
+    gearWhineBase: 0.024,
+    barkBaseHz: 620,
+    barkRangeHz: 780,
+  },
+  v8_muscle: {
+    mainHarmonics: [1.0, 1.0, 0.92, 0.72, 0.52, 0.32, 0.18],
+    harmHarmonics: [0.94, 1.0, 0.88, 0.58, 0.32],
+    pitchScale: 0.66,
+    detuneRatio: 1.025,
+    harmRatio: 1.333,
+    idleChopRate: 11.2,
+    chopIdleDepth: 0.068,
+    chopLoadDepth: 0.024,
+    raspMult: 1.62,
     hasTurbo: false,
     isElectric: false,
-    gearWhineBase: 0.02,
-    barkBaseHz: 610,
-    barkRangeHz: 700,
+    gearWhineBase: 0.016,
+    barkBaseHz: 460,
+    barkRangeHz: 520,
+  },
+  v10_screamer: {
+    mainHarmonics: [0.94, 1.0, 0.96, 0.78, 0.58, 0.38, 0.22],
+    harmHarmonics: [0.54, 1.0, 0.98, 0.72, 0.44],
+    pitchScale: 1.30,
+    detuneRatio: 1.010,
+    harmRatio: 2.0,
+    idleChopRate: 21,
+    chopIdleDepth: 0.022,
+    chopLoadDepth: 0.014,
+    raspMult: 1.55,
+    hasTurbo: false,
+    isElectric: false,
+    gearWhineBase: 0.025,
+    barkBaseHz: 720,
+    barkRangeHz: 880,
+  },
+  v12_hyper: {
+    mainHarmonics: [0.92, 1.0, 0.98, 0.84, 0.64, 0.44, 0.24],
+    harmHarmonics: [0.48, 1.0, 0.98, 0.78, 0.48],
+    pitchScale: 1.44,
+    detuneRatio: 1.008,
+    harmRatio: 2.0,
+    idleChopRate: 23,
+    chopIdleDepth: 0.018,
+    chopLoadDepth: 0.012,
+    raspMult: 1.42,
+    hasTurbo: false,
+    isElectric: false,
+    gearWhineBase: 0.028,
+    barkBaseHz: 770,
+    barkRangeHz: 920,
+  },
+  rotary_brap: {
+    mainHarmonics: [1.0, 0.98, 0.90, 0.78, 0.60, 0.42, 0.24],
+    harmHarmonics: [0.84, 1.0, 0.94, 0.74, 0.46],
+    pitchScale: 1.48,
+    detuneRatio: 1.026,
+    harmRatio: 2.0,
+    idleChopRate: 8.8,
+    chopIdleDepth: 0.082,
+    chopLoadDepth: 0.026,
+    raspMult: 1.65,
+    hasTurbo: true,
+    isElectric: false,
+    gearWhineBase: 0.021,
+    barkBaseHz: 680,
+    barkRangeHz: 840,
+  },
+  flat6_gt: {
+    mainHarmonics: [1.0, 0.94, 0.86, 0.68, 0.48, 0.30, 0.16],
+    harmHarmonics: [0.72, 0.98, 0.90, 0.64, 0.38],
+    pitchScale: 1.15,
+    detuneRatio: 1.018,
+    harmRatio: 1.5,
+    idleChopRate: 14.0,
+    chopIdleDepth: 0.04,
+    chopLoadDepth: 0.018,
+    raspMult: 1.56,
+    hasTurbo: false,
+    isElectric: false,
+    gearWhineBase: 0.026,
+    barkBaseHz: 640,
+    barkRangeHz: 780,
   },
   electric_whine: {
-    mainHarmonics: [0.95, 0.18, 0.06, 0.02],
-    harmHarmonics: [0.85, 0.28, 0.1],
-    pitchScale: 1.85,
-    detuneRatio: 1.002,
+    mainHarmonics: [0.98, 0.28, 0.10, 0.04],
+    harmHarmonics: [0.92, 0.38, 0.16],
+    pitchScale: 1.92,
+    detuneRatio: 1.003,
     harmRatio: 2.0,
     idleChopRate: 16,
     chopIdleDepth: 0.0,
@@ -151,9 +156,9 @@ const ENGINE_ACOUSTICS: Record<ConcreteEngineSoundProfile, EngineAcousticProfile
     raspMult: 0.0,
     hasTurbo: false,
     isElectric: true,
-    gearWhineBase: 0.032,
-    barkBaseHz: 900,
-    barkRangeHz: 900,
+    gearWhineBase: 0.042,
+    barkBaseHz: 940,
+    barkRangeHz: 960,
   },
 };
 
@@ -210,12 +215,17 @@ function makeBrickwallSafetyCurve(ceiling = 0.92): Float32Array<ArrayBuffer> {
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterMixBus: GainNode | null = null;
+  private engineBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private envBus: GainNode | null = null;
+  private policeBus: GainNode | null = null;
   private masterCompressor: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private safetyLimiter: DynamicsCompressorNode | null = null;
   private safetyClipper: WaveShaperNode | null = null;
   private musicGain: GainNode | null = null;
   private garageHallSend: GainNode | null = null;
+  private audioSettings: AudioSettings = getDefaultAudioSettings();
 
   // Multi-voice combustion engine synth
   private engineOscMain: OscillatorNode | null = null;
@@ -304,6 +314,8 @@ class SoundEngine {
     perfectLaunch: -1,
     comboMilestone: -1,
     gearShift: -1,
+    overtake: -1,
+    sectorSplit: -1,
   };
   private scheduledTimeouts = new Set<number>();
   private resumeListenerAttached = false;
@@ -332,7 +344,24 @@ class SoundEngine {
     this.masterCompressor.release.value = 0.16;
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.54;
+    this.muted = this.audioSettings.masterMuted;
+    this.masterGain.gain.value = this.muted ? 0 : 0.62 * this.audioSettings.masterVolume;
+
+    this.engineBus = this.ctx.createGain();
+    this.engineBus.gain.value = this.audioSettings.engineVolume;
+    this.engineBus.connect(this.masterMixBus);
+
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.value = this.audioSettings.sfxVolume;
+    this.sfxBus.connect(this.masterMixBus);
+
+    this.envBus = this.ctx.createGain();
+    this.envBus.gain.value = this.audioSettings.environmentVolume;
+    this.envBus.connect(this.masterMixBus);
+
+    this.policeBus = this.ctx.createGain();
+    this.policeBus.gain.value = this.audioSettings.policeVolume;
+    this.policeBus.connect(this.masterMixBus);
 
     this.safetyLimiter = this.ctx.createDynamicsCompressor();
     this.safetyLimiter.threshold.value = -2.5;
@@ -388,9 +417,9 @@ class SoundEngine {
     hallDelayR.connect(hallLp);
     hallLp.connect(hallFb);
     hallFb.connect(hallDelayL);
-    hallLp.connect(this.masterMixBus);
+    hallLp.connect(this.sfxBus);
 
-    this.warmCurve = makeWarmSaturationCurve(3.4);
+    this.warmCurve = makeWarmSaturationCurve(2.5);
 
     const profileEntries = Object.keys(ENGINE_ACOUSTICS) as ConcreteEngineSoundProfile[];
     for (const key of profileEntries) {
@@ -407,20 +436,20 @@ class SoundEngine {
 
     this.engineCabinet = this.ctx.createBiquadFilter();
     this.engineCabinet.type = 'peaking';
-    this.engineCabinet.frequency.value = 145;
-    this.engineCabinet.Q.value = 1.15;
-    this.engineCabinet.gain.value = 4.6;
+    this.engineCabinet.frequency.value = 148;
+    this.engineCabinet.Q.value = 1.25;
+    this.engineCabinet.gain.value = 3.0;
 
     this.engineBarkFilter = this.ctx.createBiquadFilter();
     this.engineBarkFilter.type = 'peaking';
-    this.engineBarkFilter.frequency.value = 600;
-    this.engineBarkFilter.Q.value = 1.45;
-    this.engineBarkFilter.gain.value = 2.6;
+    this.engineBarkFilter.frequency.value = 640;
+    this.engineBarkFilter.Q.value = 1.6;
+    this.engineBarkFilter.gain.value = 2.4;
 
     this.engineLowpass = this.ctx.createBiquadFilter();
     this.engineLowpass.type = 'lowpass';
-    this.engineLowpass.frequency.value = 390;
-    this.engineLowpass.Q.value = 1.05;
+    this.engineLowpass.frequency.value = 440;
+    this.engineLowpass.Q.value = 1.15;
 
     this.engineChopVca = this.ctx.createGain();
     this.engineChopVca.gain.value = 1.0;
@@ -435,11 +464,11 @@ class SoundEngine {
     this.engineOscSub.type = 'sine';
 
     this.engineBankBGain = this.ctx.createGain();
-    this.engineBankBGain.gain.value = 0.64;
+    this.engineBankBGain.gain.value = 0.48;
     this.engineHarmGain = this.ctx.createGain();
-    this.engineHarmGain.gain.value = 0.46;
+    this.engineHarmGain.gain.value = 0.34;
     this.engineSubGain = this.ctx.createGain();
-    this.engineSubGain.gain.value = 0.66;
+    this.engineSubGain.gain.value = 0.46;
 
     // Cam-lobe chop modulates engineChopVca (nominal 1.0) so engineGain can cleanly reach 0
     this.chopLfo = this.ctx.createOscillator();
@@ -487,7 +516,7 @@ class SoundEngine {
     this.engineBarkFilter.connect(this.engineLowpass);
     this.engineLowpass.connect(this.engineChopVca);
     this.engineChopVca.connect(this.engineGain);
-    this.engineGain.connect(this.masterMixBus);
+    this.engineGain.connect(this.engineBus);
 
     // Lightweight tunnel metallic slapback bus
     const tunnelDelay = this.ctx.createDelay(0.2);
@@ -506,7 +535,7 @@ class SoundEngine {
     tunnelDelay.connect(tunnelBand);
     tunnelBand.connect(tunnelFeedback);
     tunnelFeedback.connect(tunnelDelay);
-    tunnelBand.connect(this.masterMixBus);
+    tunnelBand.connect(this.engineBus);
 
     this.applyCarWaveform();
     this.engineOscMain.start();
@@ -526,7 +555,7 @@ class SoundEngine {
     this.intakeGain.gain.value = 0;
     intakeSrc.connect(this.intakeFilter);
     this.intakeFilter.connect(this.intakeGain);
-    this.intakeGain.connect(this.masterMixBus);
+    this.intakeGain.connect(this.engineBus);
     intakeSrc.start();
 
     // Sequential dog-box / straight-cut transmission whine (smoothed Q to avoid shrill ear fatigue)
@@ -541,7 +570,7 @@ class SoundEngine {
     this.gearWhineGain.gain.value = 0;
     this.gearWhineOsc.connect(this.gearWhineFilter);
     this.gearWhineFilter.connect(this.gearWhineGain);
-    this.gearWhineGain.connect(this.masterMixBus);
+    this.gearWhineGain.connect(this.engineBus);
     this.gearWhineOsc.start();
 
     // Twin-scroll turbocharger compressor spool (tamed Q & ceiling frequency)
@@ -556,7 +585,7 @@ class SoundEngine {
     this.turboSpoolGain.gain.value = 0;
     turboSrc.connect(this.turboSpoolFilter);
     this.turboSpoolFilter.connect(this.turboSpoolGain);
-    this.turboSpoolGain.connect(this.masterMixBus);
+    this.turboSpoolGain.connect(this.engineBus);
     turboSrc.start();
 
     // Nitrous oxide purge + blue jet burn
@@ -571,7 +600,7 @@ class SoundEngine {
     this.nosNoiseGain.gain.value = 0;
     nosSource.connect(this.nosNoiseFilter);
     this.nosNoiseFilter.connect(this.nosNoiseGain);
-    this.nosNoiseGain.connect(this.masterMixBus);
+    this.nosNoiseGain.connect(this.sfxBus);
     nosSource.start();
 
     // 3-Layer Tire Scrub + Rubber Howl + Soft High Squeal (gentle Q)
@@ -587,7 +616,7 @@ class SoundEngine {
     this.tireScrubGain.gain.value = 0;
     tireSource.connect(this.tireScrubFilter);
     this.tireScrubFilter.connect(this.tireScrubGain);
-    this.tireScrubGain.connect(this.masterMixBus);
+    this.tireScrubGain.connect(this.envBus);
 
     this.tireLowFilter = this.ctx.createBiquadFilter();
     this.tireLowFilter.type = 'bandpass';
@@ -597,7 +626,7 @@ class SoundEngine {
     this.tireLowGain.gain.value = 0;
     tireSource.connect(this.tireLowFilter);
     this.tireLowFilter.connect(this.tireLowGain);
-    this.tireLowGain.connect(this.masterMixBus);
+    this.tireLowGain.connect(this.envBus);
 
     this.tireHighFilter = this.ctx.createBiquadFilter();
     this.tireHighFilter.type = 'bandpass';
@@ -607,7 +636,7 @@ class SoundEngine {
     this.tireHighGain.gain.value = 0;
     tireSource.connect(this.tireHighFilter);
     this.tireHighFilter.connect(this.tireHighGain);
-    this.tireHighGain.connect(this.masterMixBus);
+    this.tireHighGain.connect(this.envBus);
     tireSource.start();
 
     // Shoulder Curb / Rumble Strip vibration noise
@@ -621,7 +650,7 @@ class SoundEngine {
     this.curbRumbleGain.gain.value = 0;
     curbSrc.connect(curbFilter);
     curbFilter.connect(this.curbRumbleGain);
-    this.curbRumbleGain.connect(this.masterMixBus);
+    this.curbRumbleGain.connect(this.envBus);
     curbSrc.start();
 
     // Aerodynamic Wind & Slipstream Rush
@@ -635,7 +664,7 @@ class SoundEngine {
     this.windGain.gain.value = 0;
     windSrc.connect(this.windFilter);
     this.windFilter.connect(this.windGain);
-    this.windGain.connect(this.masterMixBus);
+    this.windGain.connect(this.envBus);
     windSrc.start();
 
     // Concrete/Guardrail Spark Wall Scrape layer
@@ -650,7 +679,7 @@ class SoundEngine {
     this.scrapeGain.gain.value = 0;
     scrapeSrc.connect(this.scrapeFilter);
     this.scrapeFilter.connect(this.scrapeGain);
-    this.scrapeGain.connect(this.masterMixBus);
+    this.scrapeGain.connect(this.envBus);
     scrapeSrc.start();
 
     // Warm Horn-Filtered RPD Police Siren
@@ -671,7 +700,7 @@ class SoundEngine {
     this.sirenOscB.connect(sirenHorn);
     sirenHorn.connect(sirenSmooth);
     sirenSmooth.connect(this.sirenGain);
-    this.sirenGain.connect(this.masterMixBus);
+    this.sirenGain.connect(this.policeBus);
     this.sirenOscA.start();
     this.sirenOscB.start();
 
@@ -778,15 +807,115 @@ class SoundEngine {
     }
   }
 
+  public applyAudioSettings(settings: AudioSettings) {
+    const next = normalizeAudioSettings(settings);
+    this.audioSettings = next;
+    this.muted = next.masterMuted;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.setParamTarget(
+      this.masterGain?.gain,
+      this.muted ? 0 : 0.62 * next.masterVolume,
+      now,
+      0.04,
+      0,
+      0.85,
+    );
+    this.setParamTarget(this.engineBus?.gain, next.engineVolume, now, 0.04, 0, 1.2);
+    this.setParamTarget(this.sfxBus?.gain, next.sfxVolume, now, 0.04, 0, 1.2);
+    this.setParamTarget(this.envBus?.gain, next.environmentVolume, now, 0.04, 0, 1.2);
+    this.setParamTarget(this.policeBus?.gain, next.policeVolume, now, 0.04, 0, 1.2);
+  }
+
+  public getAudioSettings(): AudioSettings {
+    return { ...this.audioSettings };
+  }
+
+  public getMasterVolumeScale(): number {
+    return this.muted ? 0 : this.audioSettings.masterVolume;
+  }
+
   public setMuted(muted: boolean) {
     this.muted = muted;
+    this.audioSettings = { ...this.audioSettings, masterMuted: muted };
     if (this.masterGain && this.ctx) {
-      this.setParamTarget(this.masterGain.gain, muted ? 0 : 0.54, this.ctx.currentTime, 0.05, 0, 0.8);
+      this.setParamTarget(
+        this.masterGain.gain,
+        muted ? 0 : 0.62 * this.audioSettings.masterVolume,
+        this.ctx.currentTime,
+        0.05,
+        0,
+        0.85,
+      );
     }
   }
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public playTestCue(category: 'engine' | 'sfx' | 'environment' | 'police') {
+    this.init();
+    this.ensureRunning();
+    if (!this.ctx || this.muted) return;
+    if (category === 'engine') {
+      this.triggerGarageRev(this.carStyle);
+      return;
+    }
+    if (category === 'sfx') {
+      this.lastSfxMs.perfectLaunch = -1;
+      this.triggerPerfectLaunch();
+      return;
+    }
+    if (category === 'environment') {
+      const bus = this.envBus;
+      if (!bus || !this.noiseBuffer || this.audioSettings.environmentVolume <= 0.005) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(780, now);
+      bp.frequency.exponentialRampToValueAtTime(1420, now + 0.16);
+      bp.frequency.exponentialRampToValueAtTime(640, now + 0.36);
+      bp.Q.value = 1.9;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(bus);
+      src.start(now);
+      src.stop(now + 0.4);
+      this.trackAndCleanupVoice(src, [src, bp, g], 420);
+      return;
+    }
+    if (category === 'police') {
+      this.lastSfxMs.radioSquelch = -1;
+      this.triggerRadioSquelch();
+      const bus = this.policeBus;
+      if (!bus || this.audioSettings.policeVolume <= 0.005) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(660, now + 0.06);
+      osc.frequency.linearRampToValueAtTime(920, now + 0.25);
+      osc.frequency.linearRampToValueAtTime(660, now + 0.44);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1350;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + 0.06);
+      g.gain.linearRampToValueAtTime(0.09, now + 0.1);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      osc.start(now + 0.06);
+      osc.stop(now + 0.48);
+      this.trackAndCleanupVoice(osc, [osc, lp, g], 500);
+    }
   }
 
   public getAudioContext(): AudioContext | null {
@@ -883,24 +1012,24 @@ class SoundEngine {
           this.triggerTurboBlowoff(1.0);
           this.blowoffCooldown = 0.24;
         }
-        const upshiftPop = this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.32 : 0.26;
+        const upshiftPop = this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.22 : 0.18;
         this.triggerExhaustPop(upshiftPop);
-        this.scheduleTimeout(() => this.triggerExhaustPop(upshiftPop * 0.65), 62);
+        this.scheduleTimeout(() => this.triggerExhaustPop(upshiftPop * 0.7), 54);
       } else if (params.gear < this.lastGear && params.gear >= 1 && speedKmh > 48 && this.popCooldown <= 0) {
-        this.triggerExhaustPop(0.28);
-        this.scheduleTimeout(() => this.triggerExhaustPop(0.21), 72);
-        this.scheduleTimeout(() => this.triggerExhaustPop(0.15), 148);
-        this.popCooldown = 0.28;
-      } else if (this.prevThrottle && !params.throttle && safeRpm > 0.46 && this.popCooldown <= 0) {
-        if (acoustic.hasTurbo && safeRpm > 0.6 && this.blowoffCooldown <= 0) {
-          this.triggerTurboBlowoff(0.88);
-          this.blowoffCooldown = 0.3;
+        this.triggerExhaustPop(0.2);
+        this.scheduleTimeout(() => this.triggerExhaustPop(0.15), 64);
+        this.scheduleTimeout(() => this.triggerExhaustPop(0.11), 132);
+        this.popCooldown = 0.24;
+      } else if (this.prevThrottle && !params.throttle && safeRpm > 0.44 && this.popCooldown <= 0) {
+        if (acoustic.hasTurbo && safeRpm > 0.56 && this.blowoffCooldown <= 0) {
+          this.triggerTurboBlowoff(0.75);
+          this.blowoffCooldown = 0.26;
         }
-        const overrunPop = this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.28 : 0.23;
+        const overrunPop = this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.2 : 0.16;
         this.triggerExhaustPop(overrunPop);
-        this.scheduleTimeout(() => this.triggerExhaustPop(overrunPop * 0.72), 84);
-        this.scheduleTimeout(() => this.triggerExhaustPop(overrunPop * 0.48), 165);
-        this.popCooldown = 0.35;
+        this.scheduleTimeout(() => this.triggerExhaustPop(overrunPop * 0.72), 74);
+        this.scheduleTimeout(() => this.triggerExhaustPop(overrunPop * 0.5), 148);
+        this.popCooldown = 0.3;
       }
     }
     if (params.nosActive && !this.prevNos) {
@@ -910,135 +1039,135 @@ class SoundEngine {
     this.prevThrottle = params.throttle;
     this.prevNos = params.nosActive;
 
-    const redlineActive = !acoustic.isElectric && params.throttle && safeRpm > 0.962;
-    const redlineCut = redlineActive && Math.sin(now * 86) > 0.38 ? 0.52 : 1.0;
+    const redlineActive = !acoustic.isElectric && params.throttle && safeRpm > 0.955;
+    const redlineCut = redlineActive && Math.sin(now * 98) > 0.32 ? 0.44 : 1.0;
 
     const baseFreq = acoustic.isElectric
-      ? (115 + speedKmh * 1.5 + safeRpm * 145) * timeSlow
-      : (40 + safeRpm * 146) * pitchFactor;
+      ? (120 + speedKmh * 1.55 + safeRpm * 155) * timeSlow
+      : (42 + safeRpm * 152) * pitchFactor;
 
-    this.setParamTarget(this.engineOscMain?.frequency, baseFreq, now, 0.024, 20, 1450);
-    this.setParamTarget(this.engineOscBankB?.frequency, baseFreq * acoustic.detuneRatio, now, 0.024, 20, 1450);
-    this.setParamTarget(this.engineOscHarm?.frequency, baseFreq * acoustic.harmRatio, now, 0.024, 20, 2250);
-    this.setParamTarget(this.engineOscSub?.frequency, baseFreq * 0.5, now, 0.024, 15, 720);
+    this.setParamTarget(this.engineOscMain?.frequency, baseFreq, now, 0.02, 20, 1500);
+    this.setParamTarget(this.engineOscBankB?.frequency, baseFreq * acoustic.detuneRatio, now, 0.02, 20, 1500);
+    this.setParamTarget(this.engineOscHarm?.frequency, baseFreq * acoustic.harmRatio, now, 0.02, 20, 2350);
+    this.setParamTarget(this.engineOscSub?.frequency, baseFreq * 0.5, now, 0.02, 15, 760);
 
-    // Strictly positive firing-rate exhaust rasp (0 for pure EV turbine)
+    // Tight, balanced firing-rate exhaust rasp & crackle
     const raspBase = acoustic.isElectric
       ? 0
-      : (params.throttle ? 0.24 + safeRpm * 0.25 : 0.14 + safeRpm * 0.09) * acoustic.raspMult;
-    this.setParamTarget(this.raspModOsc?.frequency, Math.max(24, baseFreq), now, 0.028, 20, 460);
+      : (params.throttle ? 0.14 + safeRpm * 0.14 : 0.06 + safeRpm * 0.04) * acoustic.raspMult;
+    this.setParamTarget(this.raspModOsc?.frequency, Math.max(26, baseFreq * 1.05), now, 0.024, 20, 480);
     this.setParamTarget(
       this.raspFilter?.frequency,
-      300 + safeRpm * 1050 + (params.throttle ? 260 : 0),
+      340 + safeRpm * 1240 + (params.throttle ? 340 : 0),
       now,
-      0.038,
+      0.032,
       120,
-      2500,
+      2750,
     );
-    this.setParamTarget(this.raspVca?.gain, raspBase, now, 0.036, 0, 0.62);
-    this.setParamTarget(this.raspModDepth?.gain, raspBase * 0.44, now, 0.036, 0, 0.24);
+    this.setParamTarget(this.raspVca?.gain, raspBase, now, 0.03, 0, 0.34);
+    this.setParamTarget(this.raspModDepth?.gain, raspBase * 0.45, now, 0.03, 0, 0.14);
 
-    this.setParamTarget(this.chopLfo?.frequency, Math.max(acoustic.idleChopRate, baseFreq * 0.26), now, 0.05, 7, 85);
+    this.setParamTarget(this.chopLfo?.frequency, Math.max(acoustic.idleChopRate, baseFreq * 0.28), now, 0.045, 7, 92);
     this.setParamTarget(
       this.chopDepth?.gain,
       params.throttle ? acoustic.chopLoadDepth : acoustic.chopIdleDepth,
       now,
-      0.05,
+      0.045,
       0,
-      0.09,
+      0.1,
     );
 
     this.setParamTarget(
       this.engineBarkFilter?.frequency,
       acoustic.barkBaseHz + safeRpm * acoustic.barkRangeHz,
       now,
-      0.04,
+      0.035,
       200,
-      2500,
+      2700,
     );
     this.setParamTarget(
       this.engineBarkFilter?.gain,
-      acoustic.isElectric ? 0.5 : params.throttle ? 5.2 : 1.7,
+      acoustic.isElectric ? 0.5 : params.throttle ? 3.2 : 1.0,
       now,
-      0.04,
+      0.035,
       0,
-      6.0,
+      4.0,
     );
 
     const filterCutoff =
       (acoustic.isElectric
-        ? 680 + speedKmh * 5.6 + (params.throttle ? 420 : 0)
-        : 260 + safeRpm * 1260 + (params.throttle ? 560 : 60) + (params.nosActive ? 340 : 0)) *
+        ? 680 + speedKmh * 5.2 + (params.throttle ? 400 : 0)
+        : 290 + safeRpm * 1350 + (params.throttle ? 640 : 75) + (params.nosActive ? 420 : 0)) *
       (safeTimeScale < 0.7 ? 0.55 : 1.0);
-    this.setParamTarget(this.engineLowpass?.frequency, filterCutoff, now, 0.036, 150, 3100);
+    this.setParamTarget(this.engineLowpass?.frequency, filterCutoff, now, 0.03, 150, 2950);
 
     const targetEngineGain = acoustic.isElectric
-      ? 0.06 + (params.throttle ? 0.13 : 0.025) + Math.min(0.12, speedKmh / 2200)
-      : (0.19 + (params.throttle ? 0.21 : 0.045) + safeRpm * 0.11 + (params.nosActive ? 0.04 : 0)) * redlineCut;
-    this.setParamTarget(this.engineGain?.gain, targetEngineGain, now, 0.028, 0, 0.56);
-    this.setParamTarget(this.tunnelSendGain?.gain, params.inTunnel ? (acoustic.isElectric ? 0.26 : 0.55) : 0, now, 0.06, 0, 0.65);
+      ? 0.034 + (params.throttle ? 0.064 : 0.012) + Math.min(0.052, speedKmh / 3800)
+      : (0.072 + (params.throttle ? 0.092 : 0.016) + safeRpm * 0.044 + (params.nosActive ? 0.022 : 0)) * redlineCut;
+    this.setParamTarget(this.engineGain?.gain, targetEngineGain, now, 0.024, 0, 0.25);
+    this.setParamTarget(this.tunnelSendGain?.gain, params.inTunnel ? (acoustic.isElectric ? 0.24 : 0.44) : 0, now, 0.05, 0, 0.55);
 
-    // Cold-airbox intake suction growl (muted for EV)
-    this.setParamTarget(this.intakeFilter?.frequency, 380 + safeRpm * 1080, now, 0.04, 200, 2150);
+    // Cold-airbox intake induction roar
+    this.setParamTarget(this.intakeFilter?.frequency, 420 + safeRpm * 1240, now, 0.035, 200, 2350);
     this.setParamTarget(
       this.intakeGain?.gain,
-      acoustic.isElectric ? 0 : params.throttle ? (0.034 + safeRpm * 0.062) * redlineCut : 0.008,
+      acoustic.isElectric ? 0 : params.throttle ? (0.022 + safeRpm * 0.038) * redlineCut : 0.005,
       now,
-      0.035,
+      0.03,
       0,
-      0.15,
+      0.09,
     );
 
-    // Straight-cut dog-box / EV inverter transmission whine (capped <= 2100 Hz)
+    // Straight-cut dog-box / EV inverter transmission whine
     if (acoustic.isElectric && speedKmh > 2) {
-      const evWhineFreq = clampAudioValue((240 + speedKmh * 5.4 + safeRpm * 180) * timeSlow, 420, 220, 2050);
-      this.setParamTarget(this.gearWhineOsc?.frequency, evWhineFreq, now, 0.035, 200, 2100);
-      this.setParamTarget(this.gearWhineFilter?.frequency, Math.min(2200, evWhineFreq * 1.15), now, 0.035, 220, 2200);
-      const evLoadMult = params.throttle ? 1.0 : 0.48;
+      const evWhineFreq = clampAudioValue((245 + speedKmh * 5.6 + safeRpm * 190) * timeSlow, 440, 220, 2150);
+      this.setParamTarget(this.gearWhineOsc?.frequency, evWhineFreq, now, 0.035, 200, 2200);
+      this.setParamTarget(this.gearWhineFilter?.frequency, Math.min(2300, evWhineFreq * 1.15), now, 0.035, 220, 2300);
+      const evLoadMult = params.throttle ? 0.65 : 0.35;
       this.setParamTarget(
         this.gearWhineGain?.gain,
-        acoustic.gearWhineBase * evLoadMult * Math.min(1, 0.25 + speedKmh / 140),
+        acoustic.gearWhineBase * evLoadMult * Math.min(1, 0.25 + speedKmh / 135),
         now,
         0.04,
         0,
-        0.06,
+        0.038,
       );
-    } else if (!acoustic.isElectric && acoustic.gearWhineBase > 0.004 && speedKmh > 60) {
-      const whineFreq = clampAudioValue((330 + speedKmh * 2.9 + safeRpm * 160) * timeSlow, 620, 250, 1980);
-      this.setParamTarget(this.gearWhineOsc?.frequency, whineFreq, now, 0.045, 200, 2000);
-      this.setParamTarget(this.gearWhineFilter?.frequency, Math.min(2100, whineFreq * 1.12), now, 0.045, 250, 2100);
-      const loadMult = params.throttle ? 1.0 : 0.45;
+    } else if (!acoustic.isElectric && acoustic.gearWhineBase > 0.004 && speedKmh > 55) {
+      const whineFreq = clampAudioValue((350 + speedKmh * 3.05 + safeRpm * 175) * timeSlow, 650, 250, 2050);
+      this.setParamTarget(this.gearWhineOsc?.frequency, whineFreq, now, 0.04, 200, 2100);
+      this.setParamTarget(this.gearWhineFilter?.frequency, Math.min(2200, whineFreq * 1.12), now, 0.04, 250, 2200);
+      const loadMult = params.throttle ? 0.65 : 0.34;
       this.setParamTarget(
         this.gearWhineGain?.gain,
-        acoustic.gearWhineBase * loadMult * Math.min(1, (speedKmh - 60) / 120),
+        acoustic.gearWhineBase * loadMult * Math.min(1, (speedKmh - 55) / 115),
         now,
-        0.05,
+        0.045,
         0,
-        0.048,
+        0.034,
       );
     } else {
-      this.setParamTarget(this.gearWhineGain?.gain, 0, now, 0.06, 0, 0.06);
+      this.setParamTarget(this.gearWhineGain?.gain, 0, now, 0.06, 0, 0.038);
     }
 
-    // Twin-scroll turbocharger compressor whistle (turbo cars only)
-    if (acoustic.hasTurbo && params.throttle && safeRpm > 0.30) {
-      const spoolFreq = (1500 + safeRpm * 1020) * timeSlow;
-      this.setParamTarget(this.turboSpoolFilter?.frequency, spoolFreq, now, 0.045, 800, 2500);
-      this.setParamTarget(this.turboSpoolGain?.gain, 0.036 * (safeRpm - 0.28), now, 0.045, 0, 0.058);
+    // Twin-scroll turbocharger compressor whistle
+    if (acoustic.hasTurbo && params.throttle && safeRpm > 0.26) {
+      const spoolFreq = (1580 + safeRpm * 1160) * timeSlow;
+      this.setParamTarget(this.turboSpoolFilter?.frequency, spoolFreq, now, 0.04, 800, 2750);
+      this.setParamTarget(this.turboSpoolGain?.gain, 0.028 * (safeRpm - 0.24), now, 0.04, 0, 0.042);
     } else {
-      this.setParamTarget(this.turboSpoolGain?.gain, 0, now, 0.08, 0, 0.058);
+      this.setParamTarget(this.turboSpoolGain?.gain, 0, now, 0.08, 0, 0.042);
     }
 
     // Aerodynamic wind rush
-    const baseWind = speedKmh > 95 ? Math.min(0.13, ((speedKmh - 95) / 215) * 0.13) : 0;
-    const extraWind = (params.drafting ? 0.045 : 0) + (params.nearBarrier && speedKmh > 105 ? 0.032 : 0);
-    const windCutoff = (440 + speedKmh * 2.1 + (params.drafting ? 320 : 0)) * (safeTimeScale < 0.7 ? 0.55 : 1.0);
-    this.setParamTarget(this.windFilter?.frequency, windCutoff, now, 0.06, 200, 1800);
-    this.setParamTarget(this.windGain?.gain, Math.min(0.2, baseWind + extraWind), now, 0.06, 0, 0.25);
+    const baseWind = speedKmh > 90 ? Math.min(0.11, ((speedKmh - 90) / 210) * 0.11) : 0;
+    const extraWind = (params.drafting ? 0.04 : 0) + (params.nearBarrier && speedKmh > 105 ? 0.03 : 0);
+    const windCutoff = (460 + speedKmh * 2.2 + (params.drafting ? 340 : 0)) * (safeTimeScale < 0.7 ? 0.55 : 1.0);
+    this.setParamTarget(this.windFilter?.frequency, windCutoff, now, 0.06, 200, 1900);
+    this.setParamTarget(this.windGain?.gain, Math.min(0.18, baseWind + extraWind), now, 0.06, 0, 0.22);
 
     // NOS Afterburner Jet
-    this.setParamTarget(this.nosNoiseFilter?.frequency, params.nosActive ? 820 + safeRpm * 280 : 680, now, 0.04, 300, 1750);
-    this.setParamTarget(this.nosNoiseGain?.gain, params.nosActive ? 0.24 : 0, now, 0.035, 0, 0.28);
+    this.setParamTarget(this.nosNoiseFilter?.frequency, params.nosActive ? 880 + safeRpm * 340 : 680, now, 0.035, 300, 1900);
+    this.setParamTarget(this.nosNoiseGain?.gain, params.nosActive ? 0.16 : 0, now, 0.03, 0, 0.2);
 
     // 3-Layer Tire Scrub + Squeal (warm, non-fatiguing Q)
     const wheelspin = params.airborne ? 0 : clampAudioValue(params.wheelspin ?? 0, 0, 0, 1.5);
@@ -1091,97 +1220,97 @@ class SoundEngine {
   }
 
   private triggerNosIgnite() {
-    if (!this.ctx || !this.masterMixBus || this.muted || this.activeVoices >= MAX_CONCURRENT_SFX_VOICES) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005 || this.activeVoices >= MAX_CONCURRENT_SFX_VOICES) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(195, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.3);
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 420;
+    lp.frequency.value = 540;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.34, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     osc.connect(lp);
     lp.connect(g);
-    g.connect(this.masterMixBus);
+    g.connect(this.sfxBus);
     osc.start(now);
-    osc.stop(now + 0.31);
-    this.trackAndCleanupVoice(osc, [osc, lp, g], 310);
+    osc.stop(now + 0.33);
+    this.trackAndCleanupVoice(osc, [osc, lp, g], 330);
 
     if (this.noiseBuffer) {
       const purgeSrc = this.ctx.createBufferSource();
       purgeSrc.buffer = this.noiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'bandpass';
-      hp.frequency.setValueAtTime(2600, now);
-      hp.frequency.exponentialRampToValueAtTime(1150, now + 0.16);
+      hp.frequency.setValueAtTime(2900, now);
+      hp.frequency.exponentialRampToValueAtTime(1200, now + 0.18);
       hp.Q.value = 1.6;
       const pg = this.ctx.createGain();
-      pg.gain.setValueAtTime(0.16, now);
-      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      pg.gain.setValueAtTime(0.14, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
       purgeSrc.connect(hp);
       hp.connect(pg);
-      pg.connect(this.masterMixBus);
+      pg.connect(this.sfxBus);
       purgeSrc.start(now);
-      purgeSrc.stop(now + 0.18);
-      this.trackAndCleanupVoice(purgeSrc, [purgeSrc, hp, pg], 180);
+      purgeSrc.stop(now + 0.2);
+      this.trackAndCleanupVoice(purgeSrc, [purgeSrc, hp, pg], 200);
     }
   }
 
   private triggerTurboBlowoff(scale = 1.0) {
-    if (!this.noiseBuffer || !this.canPlaySfx('turboBlowoff')) return;
+    if (!this.noiseBuffer || !this.engineBus || this.audioSettings.engineVolume <= 0.005 || !this.canPlaySfx('turboBlowoff')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.engineBus;
     const now = ctx.currentTime;
-    const safeScale = clampAudioValue(scale, 1.0, 0.2, 1.25);
+    const safeScale = clampAudioValue(scale, 0.85, 0.2, 1.1);
     const pulseCount =
-      this.carStyle === 'v6_twin_turbo' || this.carStyle === 'i4_turbo' || this.carStyle === 'rotary_brap' ? 4 : 2;
+      this.carStyle === 'v6_twin_turbo' || this.carStyle === 'i4_turbo' || this.carStyle === 'rotary_brap' ? 5 : 2;
     for (let i = 0; i < pulseCount; i++) {
-      const start = now + i * 0.044;
+      const start = now + i * 0.038;
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(2450 - i * 330, start);
-      filter.frequency.exponentialRampToValueAtTime(840, start + 0.046);
-      filter.Q.value = 3.1;
+      filter.frequency.setValueAtTime(2750 - i * 320, start);
+      filter.frequency.exponentialRampToValueAtTime(860, start + 0.044);
+      filter.Q.value = 3.4;
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime((0.115 * safeScale) / (i * 0.72 + 1), start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.05);
+      gain.gain.setValueAtTime((0.088 * safeScale) / (i * 0.65 + 1), start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.048);
 
       src.connect(filter);
       filter.connect(gain);
       gain.connect(bus);
       src.start(start);
-      src.stop(start + 0.056);
-      this.trackAndCleanupVoice(src, [src, filter, gain], (i + 1) * 55 + 50);
+      src.stop(start + 0.054);
+      this.trackAndCleanupVoice(src, [src, filter, gain], (i + 1) * 50 + 50);
     }
   }
 
-  private triggerExhaustPop(level = 0.25) {
-    if (!this.noiseBuffer || !this.canPlaySfx('exhaustPop')) return;
+  private triggerExhaustPop(level = 0.18) {
+    if (!this.noiseBuffer || !this.engineBus || this.audioSettings.engineVolume <= 0.005 || !this.canPlaySfx('exhaustPop')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.engineBus;
     const now = ctx.currentTime;
-    const safeLevel = clampAudioValue(level, 0.25, 0.06, 0.44);
+    const safeLevel = clampAudioValue(level, 0.18, 0.04, 0.28);
 
-    // Punchy gunshot low-mid snap
+    // Violent gunshot low-mid anti-lag snap
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.11);
 
     const oscLp = ctx.createBiquadFilter();
     oscLp.type = 'lowpass';
-    oscLp.frequency.setValueAtTime(850, now);
-    oscLp.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+    oscLp.frequency.setValueAtTime(1050, now);
+    oscLp.frequency.exponentialRampToValueAtTime(160, now + 0.11);
 
     const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(safeLevel * 0.92, now);
+    oscGain.gain.setValueAtTime(safeLevel, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
     osc.connect(oscLp);
@@ -1196,169 +1325,168 @@ class SoundEngine {
     src.buffer = this.noiseBuffer;
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
-    filt.frequency.value = 920;
-    filt.Q.value = 1.45;
+    filt.frequency.value = 1080;
+    filt.Q.value = 1.5;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(safeLevel * 0.74, now);
+    ng.gain.setValueAtTime(safeLevel * 0.85, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
     src.connect(filt);
     filt.connect(ng);
     ng.connect(bus);
-    if (this.garageHallSend) ng.connect(this.garageHallSend);
+    if (this.garageHallSend && this.audioSettings.engineVolume > 0.02) ng.connect(this.garageHallSend);
     src.start(now);
     src.stop(now + 0.105);
     this.trackAndCleanupVoice(src, [src, filt, ng], 110);
   }
 
   public triggerLandingThump() {
-    if (!this.canPlaySfx('landingThump')) return;
+    if (!this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('landingThump')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(96, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.2);
+    osc.frequency.setValueAtTime(106, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.22);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.32, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    g.gain.setValueAtTime(0.4, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(g);
     g.connect(bus);
     osc.start(now);
-    osc.stop(now + 0.23);
-    this.trackAndCleanupVoice(osc, [osc, g], 230);
+    osc.stop(now + 0.25);
+    this.trackAndCleanupVoice(osc, [osc, g], 250);
 
     if (this.noiseBuffer) {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 320;
+      lp.frequency.value = 380;
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.18, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      ng.gain.setValueAtTime(0.24, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       src.connect(lp);
       lp.connect(ng);
       ng.connect(bus);
       src.start(now);
-      src.stop(now + 0.13);
-      this.trackAndCleanupVoice(src, [src, lp, ng], 130);
+      src.stop(now + 0.14);
+      this.trackAndCleanupVoice(src, [src, lp, ng], 140);
     }
   }
 
   public triggerImpact(intensity: number) {
-    if (!this.noiseBuffer || !this.canPlaySfx('impact')) return;
+    if (!this.noiseBuffer || !this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('impact')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
-    const clamped = clampAudioValue(intensity, 0.45, 0.15, 0.9);
+    const clamped = clampAudioValue(intensity, 0.5, 0.18, 0.95);
 
-    // Heavy body/chassis thump (controlled peak so collisions never hurt ears)
+    // Heavy body/chassis slam
     const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(110, now);
-    sub.frequency.exponentialRampToValueAtTime(28, now + 0.24);
+    sub.frequency.setValueAtTime(124, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.25);
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(clamped * 0.42, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    subGain.gain.setValueAtTime(clamped * 0.54, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
     sub.connect(subGain);
     subGain.connect(bus);
     sub.start(now);
-    sub.stop(now + 0.27);
-    this.trackAndCleanupVoice(sub, [sub, subGain], 270);
+    sub.stop(now + 0.28);
+    this.trackAndCleanupVoice(sub, [sub, subGain], 280);
 
-    // Crushed sheet-metal midrange crunch
+    // Crushed sheet-metal crunch
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1180, now);
-    filter.frequency.exponentialRampToValueAtTime(210, now + 0.24);
-    filter.Q.value = 1.0;
+    filter.frequency.setValueAtTime(1320, now);
+    filter.frequency.exponentialRampToValueAtTime(230, now + 0.25);
+    filter.Q.value = 1.05;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(clamped * 0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    gain.gain.setValueAtTime(clamped * 0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(bus);
     if (this.garageHallSend) gain.connect(this.garageHallSend);
     src.start(now);
-    src.stop(now + 0.26);
-    this.trackAndCleanupVoice(src, [src, filter, gain], 260);
+    src.stop(now + 0.27);
+    this.trackAndCleanupVoice(src, [src, filter, gain], 270);
   }
 
   public triggerRadioSquelch() {
-    if (!this.noiseBuffer || !this.canPlaySfx('radioSquelch')) return;
+    if (!this.noiseBuffer || !this.policeBus || this.audioSettings.policeVolume <= 0.005 || !this.canPlaySfx('radioSquelch')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.policeBus;
     const now = ctx.currentTime;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
-    filt.frequency.value = 1850;
-    filt.Q.value = 2.0;
+    filt.frequency.value = 1150;
+    filt.Q.value = 1.6;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.075, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    g.gain.setValueAtTime(0.095, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
     src.connect(filt);
     filt.connect(g);
     g.connect(bus);
     src.start(now);
-    src.stop(now + 0.1);
-    this.trackAndCleanupVoice(src, [src, filt, g], 100);
+    src.stop(now + 0.105);
+    this.trackAndCleanupVoice(src, [src, filt, g], 110);
 
-    const chirp = ctx.createOscillator();
-    chirp.type = 'sine';
-    chirp.frequency.setValueAtTime(1420, now + 0.01);
-    chirp.frequency.setValueAtTime(1100, now + 0.045);
-    const cg = ctx.createGain();
-    cg.gain.setValueAtTime(0.045, now + 0.01);
-    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    chirp.connect(cg);
-    cg.connect(bus);
-    chirp.start(now + 0.01);
-    chirp.stop(now + 0.09);
-    this.trackAndCleanupVoice(chirp, [chirp, cg], 90);
+    const latch = ctx.createOscillator();
+    latch.type = 'triangle';
+    latch.frequency.setValueAtTime(145, now);
+    latch.frequency.exponentialRampToValueAtTime(52, now + 0.065);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0.11, now);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    latch.connect(lg);
+    lg.connect(bus);
+    latch.start(now);
+    latch.stop(now + 0.075);
+    this.trackAndCleanupVoice(latch, [latch, lg], 80);
   }
 
   public triggerBeep(high = false) {
-    if (!this.canPlaySfx('beep')) return;
+    if (!this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('beep')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(high ? 142 : 96, now);
-    sub.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+    sub.frequency.setValueAtTime(high ? 148 : 108, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.16);
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.18, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    subGain.gain.setValueAtTime(0.24, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     sub.connect(subGain);
     subGain.connect(bus);
     sub.start(now);
-    sub.stop(now + 0.16);
-    this.trackAndCleanupVoice(sub, [sub, subGain], 160);
+    sub.stop(now + 0.19);
+    this.trackAndCleanupVoice(sub, [sub, subGain], 190);
 
-    const baseF = high ? 587.33 : 392.0;
-    const ratios = high ? [1.0, 1.5] : [1.0, 1.008];
+    const baseF = high ? 146.83 : 110.0;
+    const ratios = high ? [1.0, 1.498] : [1.0, 1.008];
     ratios.forEach((r) => {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(baseF * r, now);
-      if (high) osc.frequency.exponentialRampToValueAtTime(baseF * r * 1.15, now + 0.09);
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(high ? 2100 : 1450, now);
-      filter.frequency.exponentialRampToValueAtTime(580, now + 0.22);
-      filter.Q.value = 1.4;
+      filter.frequency.setValueAtTime(high ? 820 : 540, now);
+      filter.frequency.exponentialRampToValueAtTime(220, now + 0.22);
+      filter.Q.value = 1.6;
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.072, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + (high ? 0.24 : 0.16));
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (high ? 0.24 : 0.17));
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(bus);
@@ -1371,9 +1499,9 @@ class SoundEngine {
 
   public triggerGarageRev(style: EngineCharacter) {
     this.init();
-    if (!this.canPlaySfx('garageRev', true)) return;
+    if (!this.engineBus || this.audioSettings.engineVolume <= 0.005 || !this.canPlaySfx('garageRev', true)) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.engineBus;
     this.setCarStyle(style);
     const acoustic = this.getAcousticProfile();
     const now = ctx.currentTime;
@@ -1391,11 +1519,11 @@ class SoundEngine {
     osc2.setPeriodicWave(w.harm);
 
     const bankMix = ctx.createGain();
-    bankMix.gain.value = acoustic.isElectric ? 0.38 : 0.64;
+    bankMix.gain.value = acoustic.isElectric ? 0.34 : 0.46;
     const harmMix = ctx.createGain();
-    harmMix.gain.value = acoustic.isElectric ? 0.58 : 0.48;
+    harmMix.gain.value = acoustic.isElectric ? 0.44 : 0.34;
     const subMix = ctx.createGain();
-    subMix.gain.value = acoustic.isElectric ? 0.16 : 0.64;
+    subMix.gain.value = acoustic.isElectric ? 0.14 : 0.44;
 
     const startF = (acoustic.isElectric ? 140 : 46) * scale;
     const blipF = (acoustic.isElectric ? 460 : 168) * scale;
@@ -1428,21 +1556,21 @@ class SoundEngine {
     oscSub.frequency.exponentialRampToValueAtTime(startF * 0.55, now + 1.25);
 
     const shaper = ctx.createWaveShaper();
-    shaper.curve = this.warmCurve ?? makeWarmSaturationCurve(3.4);
+    shaper.curve = this.warmCurve ?? makeWarmSaturationCurve(2.5);
     shaper.oversample = 'none';
 
     const filt = ctx.createBiquadFilter();
     filt.type = 'lowpass';
-    filt.frequency.setValueAtTime(acoustic.isElectric ? 900 : 340, now);
-    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 2450 : 1850, now + 0.15);
-    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 1150 : 560, now + 0.33);
-    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 2900 : 2250, now + 0.54);
-    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 760 : 280, now + 1.25);
+    filt.frequency.setValueAtTime(acoustic.isElectric ? 940 : 420, now);
+    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 2650 : 2150, now + 0.14);
+    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 1220 : 620, now + 0.33);
+    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 3150 : 2600, now + 0.54);
+    filt.frequency.exponentialRampToValueAtTime(acoustic.isElectric ? 780 : 300, now + 1.25);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.01, now);
-    gain.gain.linearRampToValueAtTime(acoustic.isElectric ? 0.2 : 0.3, now + 0.11);
-    gain.gain.linearRampToValueAtTime(acoustic.isElectric ? 0.24 : 0.34, now + 0.53);
+    gain.gain.linearRampToValueAtTime(acoustic.isElectric ? 0.13 : 0.18, now + 0.1);
+    gain.gain.linearRampToValueAtTime(acoustic.isElectric ? 0.15 : 0.2, now + 0.52);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 1.28);
 
     osc.connect(shaper);
@@ -1474,19 +1602,19 @@ class SoundEngine {
 
     if (!acoustic.isElectric) {
       this.scheduleTimeout(() => {
-        if (acoustic.hasTurbo) this.triggerTurboBlowoff(1.0);
-        this.triggerExhaustPop(this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.32 : 0.26);
-      }, 575);
-      this.scheduleTimeout(() => this.triggerExhaustPop(0.22), 690);
-      this.scheduleTimeout(() => this.triggerExhaustPop(0.16), 815);
+        if (acoustic.hasTurbo) this.triggerTurboBlowoff(0.8);
+        this.triggerExhaustPop(this.carStyle === 'v8_muscle' || this.carStyle === 'rotary_brap' ? 0.2 : 0.17);
+      }, 570);
+      this.scheduleTimeout(() => this.triggerExhaustPop(0.15), 680);
+      this.scheduleTimeout(() => this.triggerExhaustPop(0.11), 795);
     }
   }
 
   public triggerUpgradeClunk() {
     this.init();
-    if (!this.canPlaySfx('upgradeClunk')) return;
+    if (!this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('upgradeClunk')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const osc = ctx.createOscillator();
@@ -1524,59 +1652,59 @@ class SoundEngine {
 
   public triggerUiClick() {
     this.init();
-    if (!this.canPlaySfx('uiClick')) return;
+    if (!this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('uiClick')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(600, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.035);
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(56, now + 0.04);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.085, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
     osc.connect(g);
     g.connect(bus);
     osc.start(now);
-    osc.stop(now + 0.05);
-    this.trackAndCleanupVoice(osc, [osc, g], 50);
+    osc.stop(now + 0.052);
+    this.trackAndCleanupVoice(osc, [osc, g], 55);
   }
 
   public triggerCountdownTick(isGo: boolean) {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     this.ensureRunning();
     const now = this.ctx.currentTime;
 
     if (!isGo) {
       const sub = this.ctx.createOscillator();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(124, now);
-      sub.frequency.exponentialRampToValueAtTime(40, now + 0.22);
+      sub.frequency.setValueAtTime(118, now);
+      sub.frequency.exponentialRampToValueAtTime(36, now + 0.22);
       const subG = this.ctx.createGain();
-      subG.gain.setValueAtTime(0.28, now);
+      subG.gain.setValueAtTime(0.32, now);
       subG.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       sub.connect(subG);
-      subG.connect(this.masterMixBus);
+      subG.connect(this.sfxBus);
       sub.start(now);
       sub.stop(now + 0.25);
       this.trackAndCleanupVoice(sub, [sub, subG], 250);
 
-      [220.0, 329.63].forEach((freq) => {
+      [98.0, 146.83].forEach((freq) => {
         const osc = this.ctx!.createOscillator();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(freq, now);
         const filt = this.ctx!.createBiquadFilter();
         filt.type = 'lowpass';
-        filt.frequency.setValueAtTime(1750, now);
-        filt.frequency.exponentialRampToValueAtTime(460, now + 0.2);
+        filt.frequency.setValueAtTime(620, now);
+        filt.frequency.exponentialRampToValueAtTime(210, now + 0.2);
         filt.Q.value = 1.6;
         const g = this.ctx!.createGain();
-        g.gain.setValueAtTime(0.09, now);
+        g.gain.setValueAtTime(0.10, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         osc.connect(filt);
         filt.connect(g);
-        g.connect(this.masterMixBus!);
+        g.connect(this.sfxBus!);
         if (this.garageHallSend) g.connect(this.garageHallSend);
         osc.start(now);
         osc.stop(now + 0.24);
@@ -1585,37 +1713,37 @@ class SoundEngine {
     } else {
       const boom = this.ctx.createOscillator();
       boom.type = 'sine';
-      boom.frequency.setValueAtTime(110, now);
-      boom.frequency.exponentialRampToValueAtTime(32, now + 0.4);
+      boom.frequency.setValueAtTime(126, now);
+      boom.frequency.exponentialRampToValueAtTime(30, now + 0.44);
       const boomG = this.ctx.createGain();
-      boomG.gain.setValueAtTime(0.4, now);
-      boomG.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      boomG.gain.setValueAtTime(0.45, now);
+      boomG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
       boom.connect(boomG);
-      boomG.connect(this.masterMixBus);
+      boomG.connect(this.sfxBus);
       boom.start(now);
-      boom.stop(now + 0.46);
-      this.trackAndCleanupVoice(boom, [boom, boomG], 460);
+      boom.stop(now + 0.5);
+      this.trackAndCleanupVoice(boom, [boom, boomG], 500);
 
-      [261.63, 392.0, 523.25].forEach((freq, idx) => {
+      [110.0, 164.81, 220.0].forEach((freq, idx) => {
         const osc = this.ctx!.createOscillator();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.014);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.012);
         const filt = this.ctx!.createBiquadFilter();
         filt.type = 'lowpass';
-        filt.frequency.setValueAtTime(900, now + idx * 0.014);
-        filt.frequency.exponentialRampToValueAtTime(2400, now + 0.14);
-        filt.frequency.exponentialRampToValueAtTime(950, now + 0.58);
-        filt.Q.value = 1.5;
+        filt.frequency.setValueAtTime(480, now + idx * 0.012);
+        filt.frequency.exponentialRampToValueAtTime(1150, now + 0.14);
+        filt.frequency.exponentialRampToValueAtTime(360, now + 0.56);
+        filt.Q.value = 1.8;
         const g = this.ctx!.createGain();
-        g.gain.setValueAtTime(0.085, now + idx * 0.014);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+        g.gain.setValueAtTime(0.11, now + idx * 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
         osc.connect(filt);
         filt.connect(g);
-        g.connect(this.masterMixBus!);
+        g.connect(this.sfxBus!);
         if (this.garageHallSend) g.connect(this.garageHallSend);
-        osc.start(now + idx * 0.014);
-        osc.stop(now + 0.62);
-        this.trackAndCleanupVoice(osc, [osc, filt, g], 620);
+        osc.start(now + idx * 0.012);
+        osc.stop(now + 0.6);
+        this.trackAndCleanupVoice(osc, [osc, filt, g], 600);
       });
 
       if (this.noiseBuffer) {
@@ -1623,15 +1751,15 @@ class SoundEngine {
         whoosh.buffer = this.noiseBuffer;
         const bp = this.ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(420, now);
-        bp.frequency.exponentialRampToValueAtTime(1950, now + 0.25);
+        bp.frequency.setValueAtTime(320, now);
+        bp.frequency.exponentialRampToValueAtTime(1350, now + 0.25);
         bp.Q.value = 1.2;
         const wg = this.ctx.createGain();
-        wg.gain.setValueAtTime(0.17, now);
+        wg.gain.setValueAtTime(0.19, now);
         wg.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
         whoosh.connect(bp);
         bp.connect(wg);
-        wg.connect(this.masterMixBus);
+        wg.connect(this.sfxBus);
         whoosh.start(now);
         whoosh.stop(now + 0.34);
         this.trackAndCleanupVoice(whoosh, [whoosh, bp, wg], 340);
@@ -1639,16 +1767,16 @@ class SoundEngine {
 
       const acoustic = this.getAcousticProfile();
       if (!acoustic.isElectric) {
-        this.triggerExhaustPop(0.24);
+        this.triggerExhaustPop(0.18);
         if (acoustic.hasTurbo) {
-          this.scheduleTimeout(() => this.triggerTurboBlowoff(0.85), 110);
+          this.scheduleTimeout(() => this.triggerTurboBlowoff(0.8), 110);
         }
       }
     }
   }
 
   public triggerSpeedbreaker(active: boolean) {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
@@ -1658,52 +1786,52 @@ class SoundEngine {
     g.gain.setValueAtTime(0.24, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
     osc.connect(g);
-    g.connect(this.masterMixBus);
+    g.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.28);
     this.trackAndCleanupVoice(osc, [osc, g], 280);
   }
 
   public triggerCameraFlash() {
-    if (!this.noiseBuffer || !this.canPlaySfx('cameraFlash')) return;
+    if (!this.noiseBuffer || !this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('cameraFlash')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const hp = ctx.createBiquadFilter();
     hp.type = 'bandpass';
-    hp.frequency.value = 2100;
-    hp.Q.value = 1.1;
+    hp.frequency.value = 1450;
+    hp.Q.value = 1.2;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.15, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    g.gain.setValueAtTime(0.17, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     src.connect(hp);
     hp.connect(g);
     g.connect(bus);
     src.start(now);
-    src.stop(now + 0.07);
-    this.trackAndCleanupVoice(src, [src, hp, g], 70);
+    src.stop(now + 0.075);
+    this.trackAndCleanupVoice(src, [src, hp, g], 75);
 
-    const chirp = ctx.createOscillator();
-    chirp.type = 'sine';
-    chirp.frequency.setValueAtTime(1280, now + 0.025);
-    chirp.frequency.exponentialRampToValueAtTime(860, now + 0.14);
+    const punch = ctx.createOscillator();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(220, now);
+    punch.frequency.exponentialRampToValueAtTime(48, now + 0.11);
     const cg = ctx.createGain();
-    cg.gain.setValueAtTime(0.11, now + 0.025);
-    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    chirp.connect(cg);
+    cg.gain.setValueAtTime(0.22, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    punch.connect(cg);
     cg.connect(bus);
-    chirp.start(now + 0.025);
-    chirp.stop(now + 0.17);
-    this.trackAndCleanupVoice(chirp, [chirp, cg], 170);
+    punch.start(now);
+    punch.stop(now + 0.13);
+    this.trackAndCleanupVoice(punch, [punch, cg], 130);
   }
 
   public triggerWoodSmash() {
-    if (!this.noiseBuffer || !this.canPlaySfx('woodSmash')) return;
+    if (!this.noiseBuffer || !this.sfxBus || this.audioSettings.sfxVolume <= 0.005 || !this.canPlaySfx('woodSmash')) return;
     const ctx = this.ctx!;
-    const bus = this.masterMixBus!;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
     [0, 0.032, 0.068].forEach((offset, idx) => {
       const t = now + offset;
@@ -1726,7 +1854,7 @@ class SoundEngine {
   }
 
   public triggerLapComplete(isFinalLap: boolean) {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     this.ensureRunning();
     const now = this.ctx.currentTime;
 
@@ -1738,7 +1866,7 @@ class SoundEngine {
     punchG.gain.setValueAtTime(isFinalLap ? 0.34 : 0.26, now);
     punchG.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     punch.connect(punchG);
-    punchG.connect(this.masterMixBus);
+    punchG.connect(this.sfxBus);
     punch.start(now);
     punch.stop(now + 0.28);
     this.trackAndCleanupVoice(punch, [punch, punchG], 280);
@@ -1756,7 +1884,7 @@ class SoundEngine {
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       sweep.connect(bp);
       bp.connect(sg);
-      sg.connect(this.masterMixBus);
+      sg.connect(this.sfxBus);
       sweep.start(now);
       sweep.stop(now + 0.26);
       this.trackAndCleanupVoice(sweep, [sweep, bp, sg], 260);
@@ -1779,7 +1907,7 @@ class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
       osc.connect(filt);
       filt.connect(g);
-      g.connect(this.masterMixBus!);
+      g.connect(this.sfxBus!);
       if (this.garageHallSend) g.connect(this.garageHallSend);
       osc.start(t);
       osc.stop(t + 0.46);
@@ -1793,7 +1921,7 @@ class SoundEngine {
   }
 
   public triggerFinishFanfare(won: boolean) {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     this.ensureRunning();
     const now = this.ctx.currentTime;
 
@@ -1806,7 +1934,7 @@ class SoundEngine {
       boomG.gain.setValueAtTime(0.42, now);
       boomG.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
       boom.connect(boomG);
-      boomG.connect(this.masterMixBus);
+      boomG.connect(this.sfxBus);
       boom.start(now);
       boom.stop(now + 0.62);
       this.trackAndCleanupVoice(boom, [boom, boomG], 620);
@@ -1819,7 +1947,7 @@ class SoundEngine {
       secondG.gain.setValueAtTime(0.36, now + 0.24);
       secondG.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
       secondHit.connect(secondG);
-      secondG.connect(this.masterMixBus);
+      secondG.connect(this.sfxBus);
       secondHit.start(now + 0.24);
       secondHit.stop(now + 0.78);
       this.trackAndCleanupVoice(secondHit, [secondHit, secondG], 780);
@@ -1844,7 +1972,7 @@ class SoundEngine {
           g.gain.exponentialRampToValueAtTime(0.001, hit.t + hit.dur);
           osc.connect(filt);
           filt.connect(g);
-          g.connect(this.masterMixBus!);
+          g.connect(this.sfxBus!);
           if (this.garageHallSend) g.connect(this.garageHallSend);
           osc.start(hit.t);
           osc.stop(hit.t + hit.dur + 0.03);
@@ -1869,7 +1997,7 @@ class SoundEngine {
       dropG.gain.setValueAtTime(0.4, now);
       dropG.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
       drop.connect(dropG);
-      dropG.connect(this.masterMixBus);
+      dropG.connect(this.sfxBus);
       drop.start(now);
       drop.stop(now + 0.68);
       this.trackAndCleanupVoice(drop, [drop, dropG], 680);
@@ -1890,7 +2018,7 @@ class SoundEngine {
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
         osc.connect(filt);
         filt.connect(g);
-        g.connect(this.masterMixBus!);
+        g.connect(this.sfxBus!);
         if (this.garageHallSend) g.connect(this.garageHallSend);
         osc.start(t);
         osc.stop(t + 0.5);
@@ -1900,91 +2028,122 @@ class SoundEngine {
   }
 
   public triggerGearShift() {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.engineBus || this.muted || this.audioSettings.engineVolume <= 0.005) return;
     if (!this.canPlaySfx('gearShift')) return;
     const ctx = this.ctx;
-    const bus = this.masterMixBus;
+    const bus = this.engineBus;
     const now = ctx.currentTime;
 
     const thump = ctx.createOscillator();
-    thump.type = 'triangle';
-    thump.frequency.setValueAtTime(165, now);
-    thump.frequency.exponentialRampToValueAtTime(52, now + 0.085);
+    thump.type = 'sawtooth';
+    thump.frequency.setValueAtTime(190, now);
+    thump.frequency.exponentialRampToValueAtTime(46, now + 0.09);
+    const tlp = ctx.createBiquadFilter();
+    tlp.type = 'lowpass';
+    tlp.frequency.value = 620;
     const tg = ctx.createGain();
-    tg.gain.setValueAtTime(0.16, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    thump.connect(tg);
+    tg.gain.setValueAtTime(0.24, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    thump.connect(tlp);
+    tlp.connect(tg);
     tg.connect(bus);
     thump.start(now);
-    thump.stop(now + 0.095);
-    this.trackAndCleanupVoice(thump, [thump, tg], 110);
+    thump.stop(now + 0.1);
+    this.trackAndCleanupVoice(thump, [thump, tlp, tg], 115);
 
     const acoustic = this.getAcousticProfile();
     if (acoustic.isElectric) return;
     if (acoustic.hasTurbo) {
       this.triggerTurboBlowoff(0.65);
-    } else {
-      this.triggerExhaustPop(0.32);
     }
+    this.triggerExhaustPop(0.18);
   }
 
   public triggerPerfectLaunch() {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     if (!this.canPlaySfx('perfectLaunch', true)) return;
     const ctx = this.ctx;
-    const bus = this.masterMixBus;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
 
     const kick = ctx.createOscillator();
     kick.type = 'sine';
     kick.frequency.setValueAtTime(148, now);
-    kick.frequency.exponentialRampToValueAtTime(36, now + 0.34);
+    kick.frequency.exponentialRampToValueAtTime(32, now + 0.36);
     const kg = ctx.createGain();
-    kg.gain.setValueAtTime(0.36, now);
-    kg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    kg.gain.setValueAtTime(0.42, now);
+    kg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     kick.connect(kg);
     kg.connect(bus);
     kick.start(now);
-    kick.stop(now + 0.38);
-    this.trackAndCleanupVoice(kick, [kick, kg], 380);
+    kick.stop(now + 0.4);
+    this.trackAndCleanupVoice(kick, [kick, kg], 400);
 
-    [440, 659.25, 880].forEach((freq, idx) => {
+    [110, 164.81, 220].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      const t = now + idx * 0.04;
+      osc.type = 'sawtooth';
+      const t = now + idx * 0.025;
       osc.frequency.setValueAtTime(freq, t);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(780, t);
+      filt.frequency.exponentialRampToValueAtTime(240, t + 0.28);
+      filt.Q.value = 1.6;
       const og = ctx.createGain();
-      og.gain.setValueAtTime(0.11, t);
-      og.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-      osc.connect(og);
+      og.gain.setValueAtTime(0.095, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(filt);
+      filt.connect(og);
       og.connect(bus);
       if (this.garageHallSend) og.connect(this.garageHallSend);
       osc.start(t);
-      osc.stop(t + 0.26);
-      this.trackAndCleanupVoice(osc, [osc, og], (idx * 0.04 + 0.26) * 1000);
+      osc.stop(t + 0.32);
+      this.trackAndCleanupVoice(osc, [osc, filt, og], (idx * 0.025 + 0.32) * 1000);
     });
+
+    const acoustic = this.getAcousticProfile();
+    if (!acoustic.isElectric) {
+      this.triggerExhaustPop(0.2);
+      if (acoustic.hasTurbo) {
+        this.triggerTurboBlowoff(0.95);
+      }
+    }
   }
 
   public triggerComboMilestone(multiplier: number) {
-    if (!this.ctx || !this.masterMixBus || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
     if (!this.canPlaySfx('comboMilestone')) return;
     const ctx = this.ctx;
-    const bus = this.masterMixBus;
+    const bus = this.sfxBus;
     const now = ctx.currentTime;
     const safeMult = Math.max(2, Math.min(5, Math.round(multiplier)));
-    const baseFreq = 392 * Math.pow(1.12, safeMult - 2);
+    const baseFreq = 130.81 * Math.pow(1.08, safeMult - 2);
 
-    [1, 1.5].forEach((ratio, idx) => {
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(124, now);
+    thump.frequency.exponentialRampToValueAtTime(34, now + 0.22);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.28, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    thump.connect(tg);
+    tg.connect(bus);
+    thump.start(now);
+    thump.stop(now + 0.25);
+    this.trackAndCleanupVoice(thump, [thump, tg], 250);
+
+    [1, 1.498].forEach((ratio, idx) => {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      const t = now + idx * 0.035;
+      const t = now + idx * 0.028;
       osc.frequency.setValueAtTime(baseFreq * ratio, t);
       const filt = ctx.createBiquadFilter();
       filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(2200, t);
-      filt.frequency.exponentialRampToValueAtTime(680, t + 0.22);
+      filt.frequency.setValueAtTime(720, t);
+      filt.frequency.exponentialRampToValueAtTime(240, t + 0.22);
+      filt.Q.value = 1.6;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.078, t);
+      g.gain.setValueAtTime(0.09, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(filt);
       filt.connect(g);
@@ -1992,7 +2151,82 @@ class SoundEngine {
       if (this.garageHallSend) g.connect(this.garageHallSend);
       osc.start(t);
       osc.stop(t + 0.25);
-      this.trackAndCleanupVoice(osc, [osc, filt, g], (idx * 0.035 + 0.26) * 1000);
+      this.trackAndCleanupVoice(osc, [osc, filt, g], (idx * 0.028 + 0.26) * 1000);
+    });
+  }
+
+  public triggerNosBurst() {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    this.ensureRunning();
+    this.triggerNosIgnite();
+  }
+
+  public triggerOvertake() {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    if (!this.canPlaySfx('overtake')) return;
+    this.ensureRunning();
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+
+    // Aerodynamic pass whoosh + crisp ascending interval chime
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(2400, now + 0.16);
+      bp.Q.value = 1.4;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(bus);
+      src.start(now);
+      src.stop(now + 0.2);
+      this.trackAndCleanupVoice(src, [src, bp, ng], 210);
+    }
+
+    [392.0, 587.33].forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.2);
+      this.trackAndCleanupVoice(osc, [osc, g], (idx * 0.045 + 0.21) * 1000);
+    });
+  }
+
+  public triggerSectorSplit(isPersonalBest: boolean) {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    if (!this.canPlaySfx('sectorSplit')) return;
+    this.ensureRunning();
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+    const notes = isPersonalBest ? [523.25, 783.99] : [440.0, 440.0];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.06;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(isPersonalBest ? 0.11 : 0.075, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.15);
+      this.trackAndCleanupVoice(osc, [osc, g], (idx * 0.06 + 0.16) * 1000);
     });
   }
 }

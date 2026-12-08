@@ -13,11 +13,14 @@ import {
   AI_PERSONALITY_TRAITS,
   AI_TUNING_CONFIG,
   clampSkillForDifficulty,
+  computeDynamicAiScaling,
+  computeRaceProgressNormalized,
   computeRubberBandTargetMultiplier,
   computeTargetPaceFromSkill,
   computeUpdatedAdaptiveSkill,
   DEFAULT_AI_SETTINGS,
   DIFFICULTY_AI_PROFILES,
+  stepPlayerPerformanceScore,
 } from '../config/aiConfig';
 import {
   AIR_GRAVITY_MPS2,
@@ -26,7 +29,30 @@ import {
   MAX_FRAME_DELTA_SEC,
   MAX_PHYSICS_SUBSTEPS,
 } from '../config/physicsConfig';
-import { getDefaultDriverSettings, GRAPHICS_QUALITY_PRESETS } from '../config/settingsConfig';
+import {
+  HEAT_POLICE_SPECS,
+  POLICE_COOLDOWN_EVADE_BASE_RATE,
+  POLICE_LOS_BREAK_GRACE_SEC,
+} from '../config/policeConfig';
+import {
+  CAMERA_MODE_ORDER,
+  CAMERA_MODE_SPECS,
+  FPS_MODE_SPECS,
+  getDefaultDriverSettings,
+  getNextCameraMode,
+  GRAPHICS_QUALITY_PRESETS,
+  normalizeCameraMode,
+  normalizeFpsMode,
+} from '../config/settingsConfig';
+import {
+  createFramePacerState,
+  getAdaptivePerfThresholdMs,
+  getPhysicsFrameBudget,
+  resetFramePacer,
+  stepFramePacer,
+} from './framePacing';
+import { NitrousTrailCore } from './nitrousTrail';
+import type { GarageCarConfig } from '../types/game';
 import {
   BLACKLIST_RIVALS,
   CARS,
@@ -34,6 +60,7 @@ import {
   getDefaultCarConfig,
   getDefaultCareerProfile,
   getMissionsForTier,
+  getPartUpgradeCost,
   isTierBossUnlocked,
   MAX_UPGRADE_LEVEL,
   NFS_MISSIONS,
@@ -43,6 +70,7 @@ import {
 } from '../data/gameData';
 import {
   AiRacerView,
+  AiTrafficObstacle,
   buildFairAiConfig,
   computeAiCornerSafeSpeedMs,
   createAiBrainState,
@@ -59,6 +87,7 @@ import { buildCarMesh, resolveCarUpgradeVisualStage } from './carBuilder';
 import { computeOutroDirective } from './outroDirector';
 import {
   createVehicleDynamicsState,
+  projectSurfaceAnglesToHeading,
   stepVehiclePhysics,
   VehicleStepInput,
   VehicleStepOutput,
@@ -67,22 +96,32 @@ import {
   computeAirGravityScale,
   computeEscalatedHeatLevel,
   computeLandingJounceVel,
+  computeRaceRewards,
   computeRampDeckHeight,
   computeRampLaunchVerticalVel,
   computeRedlineShiftZone,
   createMenuDynoState,
+  createOvertakeTrackerState,
+  createSectorSplitState,
   createSlipstreamSlingshotState,
   createStyleComboState,
   ENGINE_SOUND_PROFILES,
   evaluateCountdownLaunch,
+  evaluateNosIgnitionSurge,
   evaluatePatrolPursuitTrigger,
   generateTrafficSpawnSlots,
+  getDifficultyChallengeRules,
   isNightdriveOrHypePhonkTrack,
   isSampleInsideBarrierCutout,
   POLICE_PATROL_DETECT_RADIUS_M,
   POLICE_PATROL_SPEED_TRIGGER_KMH,
   resolveCarEngineProfile,
+  resolveVehicleRampInteraction,
+  selectNearestRearThreat,
+  stepHitstopTimer,
   stepMenuDynoRun,
+  stepOvertakeTracker,
+  stepSectorSplit,
   stepSlipstreamSlingshot,
   stepStyleComboState,
 } from './gameplayUpgrades';
@@ -1013,15 +1052,21 @@ test('Skill-based target pace, bounded rubber banding, personalities, and post-r
   // 1. Target pace ranges per difficulty
   assert.ok(Math.abs(computeTargetPaceFromSkill('Easy', AI_TUNING_CONFIG.SKILL_RANGES.Easy.min) - 0.92) < 0.005);
   assert.ok(Math.abs(computeTargetPaceFromSkill('Easy', AI_TUNING_CONFIG.SKILL_RANGES.Easy.max) - 0.95) < 0.005);
-  assert.ok(Math.abs(computeTargetPaceFromSkill('Medium', AI_TUNING_CONFIG.SKILL_RANGES.Medium.min) - 0.96) < 0.005);
-  assert.ok(Math.abs(computeTargetPaceFromSkill('Medium', AI_TUNING_CONFIG.SKILL_RANGES.Medium.max) - 0.98) < 0.005);
-  assert.ok(Math.abs(computeTargetPaceFromSkill('Hard', AI_TUNING_CONFIG.SKILL_RANGES.Hard.min) - 0.99) < 0.005);
-  assert.ok(Math.abs(computeTargetPaceFromSkill('Hard', AI_TUNING_CONFIG.SKILL_RANGES.Hard.max) - 1.01) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Medium', AI_TUNING_CONFIG.SKILL_RANGES.Medium.min) - 0.97) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Medium', AI_TUNING_CONFIG.SKILL_RANGES.Medium.max) - 1.00) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Hard', AI_TUNING_CONFIG.SKILL_RANGES.Hard.min) - 1.015) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Hard', AI_TUNING_CONFIG.SKILL_RANGES.Hard.max) - 1.045) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Expert', AI_TUNING_CONFIG.SKILL_RANGES.Expert.min) - 1.05) < 0.005);
+  assert.ok(Math.abs(computeTargetPaceFromSkill('Expert', AI_TUNING_CONFIG.SKILL_RANGES.Expert.max) - 1.11) < 0.005);
 
   // 2. Bounded rubber banding: asymmetric slowdown when AI is ahead vs catching up
   const catchup = computeRubberBandTargetMultiplier(150, 'Medium', 'light');
   const slowAhead = computeRubberBandTargetMultiplier(-150, 'Medium', 'light');
-  assert.ok(Math.abs(catchup - 1.10) < 0.001, `Expected Medium +150m catchup = 1.10, got ${catchup}`);
+  const expectedCatchup = 1.0 + AI_TUNING_CONFIG.RUBBER_STRENGTH.Medium;
+  assert.ok(
+    Math.abs(catchup - expectedCatchup) < 0.001 && catchup >= 1.10,
+    `Expected Medium +150m catchup = ${expectedCatchup.toFixed(2)}, got ${catchup}`,
+  );
   assert.ok(slowAhead < 1.0 && 1.0 - slowAhead < catchup - 1.0, 'AI ahead slowdown must be gentler than behind catchup');
   assert.equal(computeRubberBandTargetMultiplier(300, 'Medium', 'off'), 1.0);
 
@@ -1739,3 +1784,1350 @@ test('Anti-two-wheel suspension clamps body roll/pitch and track monument collid
     }
   }
 });
+
+test('Surface angle projection aligns banked & sloped orientation across all car headings (no inverted two-wheel lift)', () => {
+  // Heading 0 in Three.js points along -Z: (trackTangentX=0, trackTangentZ=-1, trkRight=+X)
+  const aligned = projectSurfaceAnglesToHeading(0.06, 0.14, 0, -1, 0);
+  assert.ok(Math.abs(aligned.pitch - 0.06) < 1e-6);
+  assert.ok(Math.abs(aligned.roll - 0.14) < 1e-6);
+
+  // Car turned 180 deg backwards relative to road tangent: both pitch and roll invert cleanly
+  const reversed = projectSurfaceAnglesToHeading(0.06, 0.14, 0, -1, Math.PI);
+  assert.ok(Math.abs(reversed.pitch + 0.06) < 1e-6);
+  assert.ok(Math.abs(reversed.roll + 0.14) < 1e-6);
+
+  // Car facing perpendicular (-X at heading=+PI/2): bank becomes -pitch, slope becomes -roll
+  const perp = projectSurfaceAnglesToHeading(0.05, 0.12, 0, -1, Math.PI * 0.5);
+  assert.ok(Math.abs(perp.pitch + 0.12) < 1e-6);
+  assert.ok(Math.abs(perp.roll - 0.05) < 1e-6);
+});
+
+test('Optional custom RGB color overrides validate cleanly and omit when cleared', () => {
+  const custom = normalizeCarConfig(
+    {
+      paintHex: '#10B981',
+      rimHex: '#FF007F',
+      windowTintHex: '#0F172A',
+      headlightHex: '#38BDF8',
+    },
+    'cobalt_gt',
+    'tester',
+  );
+  assert.equal(custom.paintHex, '#10B981');
+  assert.equal(custom.rimHex, '#FF007F');
+  assert.equal(custom.windowTintHex, '#0F172A');
+  assert.equal(custom.headlightHex, '#38BDF8');
+
+  const cleared = normalizeCarConfig(
+    {
+      ...custom,
+      rimHex: undefined,
+      windowTintHex: undefined,
+      headlightHex: 'invalid',
+    },
+    'cobalt_gt',
+    'tester',
+  );
+  assert.equal(cleared.paintHex, '#10B981');
+  assert.equal(cleared.rimHex, undefined);
+  assert.equal(cleared.windowTintHex, undefined);
+  assert.equal(cleared.headlightHex, undefined);
+});
+
+test('Ramp deck elevation ascends smoothly to peak height and launches cleanly at ramp lip', () => {
+  let prevH = -1;
+  const rampLen = 14.5;
+  const maxHeight = 2.45;
+  for (let i = 0; i <= 10; i++) {
+    const dist = (i / 10) * rampLen;
+    const h = computeRampDeckHeight(dist, rampLen, maxHeight);
+    assert.ok(h >= prevH - 1e-9, `Ramp height must rise monotonically at dist=${dist}`);
+    assert.ok(h <= maxHeight + 1e-6, `Ramp height ${h} must not exceed single-deck peak ${maxHeight}`);
+    prevH = h;
+  }
+  assert.ok(Math.abs(computeRampDeckHeight(rampLen, rampLen, maxHeight) - maxHeight) < 1e-6);
+
+  const launchVy = computeRampLaunchVerticalVel({
+    forwardSpeedMs: 65,
+    launchAngleRad: 0.15,
+    nosActive: false,
+  });
+  assert.ok(launchVy > 8 && launchVy < 13, `Expected controlled launch velocity, got ${launchVy}`);
+});
+
+test('Suspension heave, pitch, and roll remain tightly bounded without step spikes across driving & curb contact', () => {
+  const dyn = createVehicleDynamicsState();
+  const inp = makeBaseStepInput({
+    forwardSpeed: 54,
+    rawSteerInput: 0.35,
+    steerAngle: 0.14,
+    lateralOffset: 13.7, // right on gravel/curb edge
+    roadHalfWidth: 14,
+  });
+  const out: VehicleStepOutput = {
+    forwardSpeed: 54,
+    lateralSpeed: 0,
+    yawRate: 0,
+    heaveOffset: 0,
+    targetPitch: 0,
+    targetRoll: 0,
+    wheelspinIntensity: 0,
+    surface: 'asphalt',
+    absActive: false,
+    tcsActive: false,
+  };
+
+  let prevPitch = 0;
+  let prevRoll = 0;
+  let prevHeave = 0;
+  for (let i = 0; i < 60; i++) {
+    stepVehiclePhysics(dyn, inp, out);
+    inp.forwardSpeed = out.forwardSpeed;
+    inp.lateralSpeed = out.lateralSpeed;
+    assert.ok(Math.abs(out.targetPitch) <= 0.022 + 1e-6);
+    assert.ok(Math.abs(out.targetRoll) <= 0.018 + 1e-6);
+    assert.ok(out.heaveOffset >= 0 && out.heaveOffset <= 0.028 + 1e-6);
+    if (i > 0) {
+      assert.ok(Math.abs(out.targetPitch - prevPitch) < 0.008, 'Pitch step delta must remain smooth');
+      assert.ok(Math.abs(out.targetRoll - prevRoll) < 0.008, 'Roll step delta must remain smooth');
+      assert.ok(Math.abs(out.heaveOffset - prevHeave) < 0.004, 'Heave step delta must remain smooth');
+    }
+    prevPitch = out.targetPitch;
+    prevRoll = out.targetRoll;
+    prevHeave = out.heaveOffset;
+  }
+});
+
+test('Hard and Expert AI stay aggressively competitive without rubber-band brake-checking ahead', () => {
+  assert.ok(DIFFICULTY_AI_PROFILES.Hard.cornerConfidence >= 1.15);
+  assert.ok(DIFFICULTY_AI_PROFILES.Expert.cornerConfidence >= 1.22);
+  assert.ok(
+    computeTargetPaceFromSkill('Expert', AI_TUNING_CONFIG.SKILL_RANGES.Expert.max) >= 1.04,
+    'Expert max pace should challenge top drivers',
+  );
+
+  // When Hard/Expert AI leads the player by 150m, it should barely slow down compared to Easy/Medium
+  const medAhead = computeRubberBandTargetMultiplier(-150, 'Medium', 'light');
+  const hardAhead = computeRubberBandTargetMultiplier(-150, 'Hard', 'light');
+  const expertAhead = computeRubberBandTargetMultiplier(-150, 'Expert', 'light');
+  assert.ok(hardAhead > medAhead, `Hard ahead multiplier (${hardAhead}) should exceed Medium (${medAhead})`);
+  assert.ok(expertAhead >= hardAhead && expertAhead === 1.0, `Expert ahead multiplier (${expertAhead}) should stay at full pace (1.0)`);
+
+  // Pure Nightdrive soundtrack check + track label sync + smooth outro check
+  const songTitles = new Set(EA_TRAX_PLAYLIST.map((s) => s.title));
+  for (const song of EA_TRAX_PLAYLIST) {
+    assert.ok(!/cowbell/i.test(song.genre) && !/cowbell/i.test(song.title), `Unexpected cowbell track: ${song.title} (${song.genre})`);
+    assert.ok(isNightdriveOrHypePhonkTrack(song));
+  }
+  for (const trk of TRACKS) {
+    assert.ok(songTitles.has(trk.musicTrackName), `Track ${trk.id} song "${trk.musicTrackName}" missing from EA_TRAX_PLAYLIST`);
+  }
+
+  for (const outcome of ['win', 'busted', 'loss'] as const) {
+    for (const t of [0.0, 0.03, 0.5, 1.4, 3.2]) {
+      const dir = computeOutroDirective(outcome, t);
+      assert.equal(dir.cameraCutSnap, false, `Outro ${outcome} t=${t} must smoothly glide without harsh cut snaps`);
+      assert.ok(dir.camDist >= 4.0 && dir.camDist <= 8.0, `Outro camDist ${dir.camDist} out of clean track bounds`);
+    }
+  }
+});
+
+test('All AI difficulty tiers hold full throttle cleanly, carry aggressive cornering & NOS pace, and Heat 1-5 police specs keep pressure', () => {
+  const { corridor } = makeCorridorTestTrack('rockport_loop');
+  const samples = corridor.samples;
+  const n = samples.length;
+  let lapLenM = 0;
+  for (let i = 0; i < n; i++) {
+    lapLenM += samples[i].point.distanceTo(samples[(i + 1) % n].point);
+  }
+  const simTrack = {
+    id: 'rockport_loop',
+    samples,
+    totalLength: lapLenM,
+    roadHalfWidth: corridor.roadHalfWidth,
+    barrierHalfWidth: corridor.barrierHalfWidth,
+    shortcuts: [],
+    obstacles: [],
+    pursuitBreakers: [],
+    queryShortcut: () => null,
+    getClosestTrackInfo: (x: number, z: number, hintIdx?: number) => {
+      const base = ((hintIdx ?? 0) % n + n) % n;
+      let bestI = base;
+      let bestD = Infinity;
+      for (let off = -12; off <= 28; off++) {
+        const idx = (base + off + n) % n;
+        const dx = x - samples[idx].point.x;
+        const dz = z - samples[idx].point.z;
+        const d = dx * dx + dz * dz;
+        if (d < bestD) {
+          bestD = d;
+          bestI = idx;
+        }
+      }
+      const s = samples[bestI];
+      const dx = x - s.point.x;
+      const dz = z - s.point.z;
+      const lat = dx * s.right.x + dz * s.right.z;
+      return {
+        sample: s,
+        lateralOffset: lat,
+        elevationY: s.point.y + lat * Math.sin(s.bankAngle),
+        slopePitch: s.slopePitch,
+        bankAngle: s.bankAngle,
+        distanceSq: bestD,
+      };
+    },
+  } as unknown as BuiltTrack;
+  const spec = CARS[2]; // early-mid coupe
+  const playerCfg: GarageCarConfig = {
+    ...getDefaultCarConfig(spec.id),
+    engineLevel: 2,
+    turboLevel: 2,
+    nitrousLevel: 2,
+    tiresLevel: 2,
+  };
+  const preset = HANDLING_PRESETS.balanced;
+  const playerNaTopKmh = computeEffectiveStats(spec, playerCfg).topSpeedKmh;
+
+  // Run 25 seconds of fixed-dt simulation per difficulty from a moving launch on rockport_loop
+  const results: Record<'Easy' | 'Medium' | 'Hard' | 'Expert', { distM: number; peakKmh: number; maxThrottle: number }> = {
+    Easy: { distM: 0, peakKmh: 0, maxThrottle: 0 },
+    Medium: { distM: 0, peakKmh: 0, maxThrottle: 0 },
+    Hard: { distM: 0, peakKmh: 0, maxThrottle: 0 },
+    Expert: { distM: 0, peakKmh: 0, maxThrottle: 0 },
+  };
+
+  for (const diff of ['Easy', 'Medium', 'Hard', 'Expert'] as const) {
+    const brain = createAiBrainState(
+      0,
+      spec,
+      playerCfg,
+      diff,
+      1,
+      false,
+      0,
+      preset.tuning,
+      preset.defaultAssists,
+      'noon_clear',
+      'rockport_loop',
+    );
+    const s0 = samples[10];
+    const ai: AiRacerView = {
+      id: `ai_${diff}`,
+      name: `AI ${diff}`,
+      isPlayer: false,
+      spec,
+      pos: s0.point.clone(),
+      heading: Math.atan2(-s0.tangent.x, -s0.tangent.z),
+      forwardSpeed: 18,
+      lateralSpeed: 0,
+      steerAngle: 0,
+      pitch: 0,
+      roll: 0,
+      airHeight: 0,
+      trackIdx: 10,
+      totalProgress: 10 / n,
+      laneTarget: 0,
+      aiSkill: brain.skill,
+      activeShortcutId: null,
+      copSlowdownTimer: 0,
+      finished: false,
+      knockedOut: false,
+      busted: false,
+    };
+    const sPl = samples[14];
+    const playerRef: AiRacerView = {
+      ...ai,
+      id: 'player',
+      isPlayer: true,
+      pos: sPl.point.clone(),
+      trackIdx: 14,
+      totalProgress: ai.totalProgress + 0.005,
+    };
+
+    let distTravelled = 0;
+    let peakMs = 0;
+    let maxThrottle = 0;
+    const totalSteps = 1500; // 25s @ 60Hz
+    const stepDt = 1 / 60;
+    for (let step = 0; step < totalSteps; step++) {
+      const pAheadIdx = (ai.trackIdx + 3) % n;
+      playerRef.trackIdx = pAheadIdx;
+      playerRef.pos.copy(samples[pAheadIdx].point);
+      playerRef.totalProgress = ai.totalProgress + 0.005;
+      stepAiRacerPhysics(
+        ai,
+        brain,
+        simTrack,
+        playerRef,
+        [playerRef, ai],
+        [],
+        [],
+        diff,
+        { ...DEFAULT_AI_SETTINGS, mistakeRate: 0 },
+        preset.tuning,
+        preset.defaultAssists,
+        'noon_clear',
+        stepDt,
+        stepDt,
+        0,
+        [],
+        playerCfg,
+        { totalLaps: 2, aiLap: 1, raceElapsedSec: step * stepDt },
+      );
+      if (brain.stepIn.throttleInput && brain.stepIn.throttleAxis > maxThrottle) {
+        maxThrottle = brain.stepIn.throttleAxis;
+      }
+      const fwdX = -Math.sin(ai.heading);
+      const fwdZ = -Math.cos(ai.heading);
+      const rgtX = Math.cos(ai.heading);
+      const rgtZ = -Math.sin(ai.heading);
+      const dx = (fwdX * ai.forwardSpeed + rgtX * ai.lateralSpeed) * stepDt;
+      const dz = (fwdZ * ai.forwardSpeed + rgtZ * ai.lateralSpeed) * stepDt;
+      ai.pos.x += dx;
+      ai.pos.z += dz;
+      distTravelled += Math.hypot(dx, dz);
+      const info = simTrack.getClosestTrackInfo(ai.pos.x, ai.pos.z, ai.trackIdx, ai.pos.y);
+      ai.trackIdx = info.sample.index;
+      ai.pos.y = info.elevationY;
+      ai.totalProgress = info.sample.index / n;
+      if (ai.forwardSpeed > peakMs) peakMs = ai.forwardSpeed;
+    }
+    results[diff] = { distM: distTravelled, peakKmh: peakMs * 3.6, maxThrottle };
+  }
+
+  for (const diff of ['Easy', 'Medium', 'Hard', 'Expert'] as const) {
+    assert.ok(
+      results[diff].maxThrottle >= 0.99,
+      `${diff} AI must hold full 1.0 throttle instead of stalling early (got ${results[diff].maxThrottle})`,
+    );
+  }
+  assert.ok(
+    results.Hard.distM > results.Easy.distM,
+    `Hard AI distance (${results.Hard.distM.toFixed(1)}m) must exceed Easy (${results.Easy.distM.toFixed(1)}m)`,
+  );
+  assert.ok(
+    results.Expert.distM >= results.Hard.distM - 15,
+    `Expert AI distance (${results.Expert.distM.toFixed(1)}m) must stay at or above Hard (${results.Hard.distM.toFixed(1)}m)`,
+  );
+  assert.ok(
+    results.Hard.peakKmh > playerNaTopKmh * 0.98,
+    `Hard AI peak speed (${results.Hard.peakKmh.toFixed(1)} km/h) should push past player NA top speed (${playerNaTopKmh} km/h)`,
+  );
+  assert.ok(
+    HEAT_POLICE_SPECS[1].topSpeedKmh >= 270 && HEAT_POLICE_SPECS[5].topSpeedKmh >= 375,
+    'Heat 1-5 police cruisers must be fast enough to pressure upgraded street builds',
+  );
+  assert.ok(POLICE_LOS_BREAK_GRACE_SEC >= 1.8 && POLICE_COOLDOWN_EVADE_BASE_RATE <= 14);
+});
+
+test('AI racers cleanly navigate shortcuts, dodge moving traffic and obstacles, and scale pace across difficulty tiers', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx, toDataURL: () => '' }),
+  };
+
+  try {
+    const spec = CARS[2];
+    const playerCfg = getDefaultCarConfig(spec.id);
+    const { tuning, defaultAssists: assists } = HANDLING_PRESETS.balanced;
+
+    for (const tid of ['downtown_labyrinth', 'rosewood_park'] as const) {
+      const track = buildTrack(tid, 1, 'noon_clear');
+      const n = track.samples.length;
+      const distByDiff: Record<'Easy' | 'Hard', number> = { Easy: 0, Hard: 0 };
+
+      for (const diff of ['Easy', 'Hard'] as const) {
+        const startS = track.samples[0];
+        const startH = Math.atan2(-startS.tangent.x, -startS.tangent.z);
+        const ai: AiRacerView = {
+          id: `ai_${tid}_${diff}`,
+          name: `Rival ${diff}`,
+          isPlayer: false,
+          spec,
+          pos: startS.point.clone().addScaledVector(startS.right, 2.2),
+          heading: startH,
+          forwardSpeed: 0,
+          lateralSpeed: 0,
+          steerAngle: 0,
+          pitch: 0,
+          roll: 0,
+          airHeight: 0,
+          trackIdx: 0,
+          totalProgress: 0,
+          laneTarget: 2.2,
+          aiSkill: 0.5,
+          activeShortcutId: null,
+          copSlowdownTimer: 0,
+          finished: false,
+          knockedOut: false,
+          busted: false,
+        };
+        const ghostPlayer: AiRacerView = {
+          ...ai,
+          id: 'player',
+          isPlayer: true,
+          pos: new THREE.Vector3(99999, 0, 99999),
+        };
+        const brain = createAiBrainState(0, spec, playerCfg, diff, 1, false, 2.2, tuning, assists, 'noon_clear', tid);
+        const traffic: (AiTrafficObstacle & { speed: number; heading: number })[] = [];
+        for (let ti = 0; ti < 18; ti++) {
+          const idx = Math.floor(((ti + 1) * n) / 19) % n;
+          const s = track.samples[idx];
+          const lat = ((ti % 3) - 1) * Math.min(4.2, track.roadHalfWidth * 0.48);
+          traffic.push({
+            pos: s.point.clone().addScaledVector(s.right, lat),
+            laneOffset: lat,
+            isTruck: ti % 4 === 0,
+            trackIdx: idx,
+            speed: 19 + (ti % 4) * 3,
+            heading: Math.atan2(-s.tangent.x, -s.tangent.z),
+          });
+        }
+
+        const dt = 1 / 120;
+        const totalSteps = 80 * 120; // covers full shortcut entry + bend + exit on both tracks
+        let obsHits = 0;
+        let trafHits = 0;
+        let scFrames = 0;
+        let dist = 0;
+        let lap = 1;
+
+        for (let step = 0; step < totalSteps; step++) {
+          const tSec = step * dt;
+          for (let ti = 0; ti < traffic.length; ti++) {
+            const tr = traffic[ti];
+            tr.pos.x += -Math.sin(tr.heading) * tr.speed * dt;
+            tr.pos.z += -Math.cos(tr.heading) * tr.speed * dt;
+            const tInfo = track.getClosestTrackInfo(tr.pos.x, tr.pos.z, tr.trackIdx, tr.pos.y);
+            tr.trackIdx = tInfo.sample.index;
+            tr.pos.copy(tInfo.sample.point).addScaledVector(tInfo.sample.right, tr.laneOffset);
+            tr.pos.y = tInfo.elevationY;
+            tr.heading = Math.atan2(-tInfo.sample.tangent.x, -tInfo.sample.tangent.z);
+          }
+
+          ghostPlayer.totalProgress = ai.totalProgress;
+          stepAiRacerPhysics(
+            ai,
+            brain,
+            track,
+            ghostPlayer,
+            [ai],
+            traffic,
+            [],
+            diff,
+            { ...DEFAULT_AI_SETTINGS, rubberBanding: 'off', mistakeRate: 0 },
+            tuning,
+            assists,
+            'noon_clear',
+            dt,
+            dt,
+            0,
+            [],
+            playerCfg,
+            { totalLaps: 2, aiLap: lap, raceElapsedSec: tSec },
+          );
+
+          const fwdX = -Math.sin(ai.heading);
+          const fwdZ = -Math.cos(ai.heading);
+          const rgtX = Math.cos(ai.heading);
+          const rgtZ = -Math.sin(ai.heading);
+          const dx = (fwdX * ai.forwardSpeed + rgtX * ai.lateralSpeed) * dt;
+          const dz = (fwdZ * ai.forwardSpeed + rgtZ * ai.lateralSpeed) * dt;
+          ai.pos.x += dx;
+          ai.pos.z += dz;
+          dist += Math.hypot(dx, dz);
+
+          const info = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, ai.trackIdx, ai.pos.y);
+          const prevProg = track.samples[ai.trackIdx].progress;
+          if (ai.activeShortcutId === null) {
+            if (prevProg > 0.85 && info.sample.progress < 0.15) lap++;
+            ai.trackIdx = info.sample.index;
+            ai.totalProgress = lap - 1 + info.sample.progress;
+          }
+
+          const scHit =
+            ai.activeShortcutId !== null
+              ? track.queryShortcut(ai.pos.x, ai.pos.z, ai.activeShortcutId)
+              : track.queryShortcut(ai.pos.x, ai.pos.z);
+          const canContinue =
+            ai.activeShortcutId !== null &&
+            scHit &&
+            scHit.shortcut.id === ai.activeShortcutId &&
+            scHit.distanceSq < (scHit.shortcut.halfWidth + 4.8) ** 2;
+          const canEnter =
+            ai.activeShortcutId === null &&
+            scHit &&
+            scHit.frac >= 0.001 &&
+            scHit.frac <= scHit.shortcut.innerStartFrac + 0.14 &&
+            info.lateralOffset * scHit.shortcut.side > track.roadHalfWidth - 3.6 &&
+            Math.abs(scHit.lateral) <= scHit.shortcut.halfWidth + 3.2;
+
+          if ((canContinue || canEnter) && scHit) {
+            const sc = scHit.shortcut;
+            ai.activeShortcutId = sc.id;
+            ai.pos.y = scHit.elevationY;
+            const spanIdx = sc.endIdx >= sc.startIdx ? sc.endIdx - sc.startIdx : sc.endIdx + n - sc.startIdx;
+            ai.trackIdx = (sc.startIdx + Math.round(spanIdx * scHit.frac)) % n;
+            const startProg = track.samples[sc.startIdx].progress;
+            const endProg = track.samples[sc.endIdx].progress;
+            const spanProg = endProg >= startProg ? endProg - startProg : endProg + 1 - startProg;
+            ai.totalProgress = lap - 1 + ((startProg + spanProg * scHit.frac) % 1);
+            if (
+              Math.abs(info.lateralOffset) <= track.barrierHalfWidth - 1.15 &&
+              scHit.frac > sc.innerEndFrac &&
+              (scHit.frac >= 0.985 || info.lateralOffset * sc.side < track.roadHalfWidth - 0.7)
+            ) {
+              ai.activeShortcutId = null;
+              ai.trackIdx = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, sc.endIdx, ai.pos.y).sample.index;
+            }
+            scFrames++;
+          } else {
+            if (ai.activeShortcutId !== null) {
+              ai.activeShortcutId = null;
+              ai.trackIdx = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, ai.trackIdx, ai.pos.y).sample.index;
+            }
+            ai.pos.y = info.elevationY;
+          }
+
+          for (let oi = 0; oi < track.obstacles.length; oi++) {
+            const obs = track.obstacles[oi];
+            if (obs.breakerId !== undefined && track.pursuitBreakers[obs.breakerId]?.triggered) continue;
+            if (ai.pos.y < obs.y - 1.2 || ai.pos.y > obs.y + obs.height) continue;
+            if (Math.hypot(ai.pos.x - obs.x, ai.pos.z - obs.z) < obs.radius + 1.05) {
+              obsHits++;
+            }
+          }
+          for (let ti = 0; ti < traffic.length; ti++) {
+            const tr = traffic[ti];
+            const minD = (tr.isTruck ? 1.55 : 1.25) + 1.05;
+            if (Math.hypot(ai.pos.x - tr.pos.x, ai.pos.z - tr.pos.z) < minD) {
+              trafHits++;
+            }
+          }
+        }
+
+        distByDiff[diff] = dist;
+        assert.equal(obsHits, 0, `${tid} ${diff} AI hit track obstacles (${obsHits} frames)`);
+        assert.equal(trafHits, 0, `${tid} ${diff} AI collided with traffic (${trafHits} frames)`);
+        assert.ok(scFrames > 200, `${tid} ${diff} AI failed to take shortcut cleanly (${scFrames} frames)`);
+        assert.equal(ai.activeShortcutId, null, `${tid} ${diff} AI stayed stuck inside shortcut after 80s`);
+      }
+
+      assert.ok(
+        distByDiff.Hard > distByDiff.Easy + 120,
+        `${tid} Hard AI (${Math.round(distByDiff.Hard)}m) must outrun Easy (${Math.round(distByDiff.Easy)}m)`,
+      );
+      assert.ok(
+        (distByDiff.Hard / 80) * 3.6 >= 220,
+        `${tid} Hard AI average speed (${Math.round((distByDiff.Hard / 80) * 3.6)} km/h) must stay fast`,
+      );
+    }
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+});
+
+test('41. 30 FPS and 60 FPS frame pacer maintains steady cadence, 120Hz physics budget, and clean adaptive thresholds', () => {
+  // Settings defaults & normalization
+  assert.equal(getDefaultDriverSettings().fpsMode, 60);
+  assert.equal(normalizeFpsMode(30), 30);
+  assert.equal(normalizeFpsMode(60), 60);
+  assert.equal(normalizeFpsMode(144), 60);
+  assert.equal(normalizeFpsMode(undefined), 60);
+  assert.equal(FPS_MODE_SPECS[30].id, 30);
+  assert.equal(FPS_MODE_SPECS[60].id, 60);
+
+  // Physics budget preserves Test #20 at 60 FPS while expanding cleanly for 30 FPS (33.3ms frames)
+  const budget60 = getPhysicsFrameBudget(60);
+  assert.ok(budget60.maxSubsteps <= 4 && budget60.maxFrameDeltaSec <= 0.04);
+  const budget30 = getPhysicsFrameBudget(30);
+  assert.equal(budget30.maxSubsteps, 5);
+  assert.ok(budget30.maxFrameDeltaSec >= 0.04);
+  assert.ok(getAdaptivePerfThresholdMs(30) > 35, '30 FPS target (33.3ms) must not trigger adaptive quality downgrade');
+  assert.ok(getAdaptivePerfThresholdMs(60) > 18 && getAdaptivePerfThresholdMs(60) < 22);
+
+  // Simulate 5 seconds across 60Hz, jittery 60Hz, 120Hz, and 144Hz rAF loops
+  const simulate = (fpsMode: 30 | 60, intervalsMs: number[]) => {
+    const pacer = createFramePacerState();
+    resetFramePacer(pacer, 1000);
+    let now = 1000;
+    let rendered = 0;
+    const renderDeltas: number[] = [];
+    for (let i = 0; i < intervalsMs.length; i++) {
+      now += intervalsMs[i];
+      const res = stepFramePacer(pacer, now, fpsMode, budget30.maxFrameDeltaSec);
+      if (res.shouldRender) {
+        rendered++;
+        renderDeltas.push(res.rawDeltaSec);
+      }
+    }
+    return { rendered, totalSec: (now - 1000) / 1000, renderDeltas };
+  };
+
+  // Jittery 60Hz display (~15.2..18.0ms rAF callbacks for ~5s)
+  const jitter60Hz: number[] = [];
+  for (let i = 0; i < 300; i++) {
+    const jitter = i % 3 === 0 ? -1.4 : i % 3 === 1 ? 0.9 : 0.5;
+    jitter60Hz.push(16.6667 + jitter);
+  }
+  const sim30On60 = simulate(30, jitter60Hz);
+  const fps30On60 = sim30On60.rendered / sim30On60.totalSec;
+  assert.ok(fps30On60 >= 29 && fps30On60 <= 31, `30 FPS on jittery 60Hz should hold ~30 FPS, got ${fps30On60.toFixed(2)}`);
+
+  const sim60On60 = simulate(60, jitter60Hz);
+  const fps60On60 = sim60On60.rendered / sim60On60.totalSec;
+  assert.ok(fps60On60 >= 58 && fps60On60 <= 61.5, `60 FPS on jittery 60Hz should hold ~60 FPS without half-rate drops, got ${fps60On60.toFixed(2)}`);
+
+  // 120Hz display (8.333ms rAF callbacks for 5s)
+  const steady120Hz = Array.from({ length: 600 }, () => 1000 / 120);
+  const sim30On120 = simulate(30, steady120Hz);
+  const fps30On120 = sim30On120.rendered / sim30On120.totalSec;
+  assert.ok(fps30On120 >= 29.5 && fps30On120 <= 30.5, `30 FPS on 120Hz should lock cleanly, got ${fps30On120.toFixed(2)}`);
+
+  const sim60On120 = simulate(60, steady120Hz);
+  const fps60On120 = sim60On120.rendered / sim60On120.totalSec;
+  assert.ok(fps60On120 >= 59 && fps60On120 <= 61, `60 FPS on 120Hz should lock cleanly, got ${fps60On120.toFixed(2)}`);
+
+  // 144Hz display (6.944ms rAF callbacks for ~5s)
+  const steady144Hz = Array.from({ length: 720 }, () => 1000 / 144);
+  const sim30On144 = simulate(30, steady144Hz);
+  const fps30On144 = sim30On144.rendered / sim30On144.totalSec;
+  assert.ok(fps30On144 >= 29 && fps30On144 <= 31.5, `30 FPS on 144Hz should lock cleanly, got ${fps30On144.toFixed(2)}`);
+
+  const sim60On144 = simulate(60, steady144Hz);
+  const fps60On144 = sim60On144.rendered / sim60On144.totalSec;
+  assert.ok(fps60On144 >= 57 && fps60On144 <= 62, `60 FPS on 144Hz should lock cleanly, got ${fps60On144.toFixed(2)}`);
+});
+
+test('42. Nitrous trail ring buffer interpolates smoothly at 30/60 FPS, decays cleanly, and resets without leaks', () => {
+  const core = new NitrousTrailCore(120, 80);
+
+  // Frame 1 at 30 FPS (dt = 33.3ms), car moving along -Z at 70 m/s (~252 km/h)
+  const emitters = new Float32Array([-0.38, 0.3, 2.2, 0.38, 0.3, 2.2]);
+  core.emitCarTrail({
+    emitterCoords: emitters,
+    emitterCount: 2,
+    carVelX: 0,
+    carVelY: 0,
+    carVelZ: -70,
+    carFwdX: 0,
+    carFwdY: 0,
+    carFwdZ: -1,
+    carRightX: 1,
+    carRightZ: 0,
+    speedMs: 70,
+    dt: 1 / 30,
+    mode: 1,
+    rateScale: 1.0,
+  });
+  let stepRes = core.step(1 / 30);
+  assert.ok(stepRes.hasActive, 'Ignition should immediately spawn active glow & streak trail particles');
+  assert.ok(core.activeGlowCount >= 10 && core.activeStreakCount >= 6);
+
+  // Advance car by 2.33m (one 30 FPS step at 70 m/s) and verify continuous interpolation between prev & cur
+  emitters[2] -= 2.3333;
+  emitters[5] -= 2.3333;
+  const prevGlow = core.activeGlowCount;
+  core.emitCarTrail({
+    emitterCoords: emitters,
+    emitterCount: 2,
+    carVelX: 0,
+    carVelY: 0,
+    carVelZ: -70,
+    carFwdX: 0,
+    carFwdY: 0,
+    carFwdZ: -1,
+    carRightX: 1,
+    carRightZ: 0,
+    speedMs: 70,
+    dt: 1 / 30,
+    mode: 1,
+    rateScale: 1.0,
+  });
+  stepRes = core.step(1 / 30);
+  assert.ok(core.activeGlowCount > prevGlow, 'Continuous 30 FPS emission should add interpolated trail particles');
+
+  // Verify all active glow positions, sizes, alphas, and colors are finite and bounded behind car
+  for (let i = 0; i < core.glowCapacity; i++) {
+    if (core.glowAlpha[i] <= 0) continue;
+    assert.ok(Number.isFinite(core.glowPos[i * 3]) && Number.isFinite(core.glowPos[i * 3 + 2]));
+    assert.ok(core.glowSize[i] > 0 && core.glowSize[i] < 3.0);
+    assert.ok(core.glowColor[i * 3 + 2] >= core.glowColor[i * 3], 'NOS plasma should remain blue/cyan dominant');
+  }
+
+  // Verify sustained emission wraps ring buffer cleanly without exceeding capacity
+  for (let f = 0; f < 45; f++) {
+    emitters[2] -= 1.15;
+    emitters[5] -= 1.15;
+    core.emitCarTrail({
+      emitterCoords: emitters,
+      emitterCount: 2,
+      carVelX: 0,
+      carVelY: 0,
+      carVelZ: -70,
+      carFwdX: 0,
+      carFwdY: 0,
+      carFwdZ: -1,
+      carRightX: 1,
+      carRightZ: 0,
+      speedMs: 70,
+      dt: 1 / 60,
+      mode: 1,
+      rateScale: 0.8,
+    });
+    core.step(1 / 60);
+  }
+  assert.ok(core.activeGlowCount <= 120 && core.activeStreakCount <= 80);
+
+  // Stop emitting and step 0.8s: all particles must cleanly expire to zero
+  core.resetContinuity();
+  for (let f = 0; f < 25; f++) {
+    core.step(0.04);
+  }
+  assert.equal(core.activeGlowCount, 0, 'All glow trail particles should expire cleanly');
+  assert.equal(core.activeStreakCount, 0, 'All streak trail particles should expire cleanly');
+
+  // Clear resets immediately
+  core.emitSecondaryBurst(0, 0.3, 0, 0, 0, -1, 60, 1.0);
+  core.clear();
+  assert.equal(core.activeGlowCount, 0);
+  assert.equal(core.activeStreakCount, 0);
+});
+
+test('Test #43: Upgrade prices & race rewards scale by Car Tier, Price, Difficulty, Heat Level, and Roadblocks Breached', () => {
+  const starter = CARS.find((c) => c.id === 'cobalt_gt')!;
+  const midTier = CARS.find((c) => c.id === 'skyline_r34')!;
+  const hyperTier = CARS.find((c) => c.id === 'carrera_gtx')!;
+
+  const c1Start = getPartUpgradeCost(starter, 1);
+  const c1Mid = getPartUpgradeCost(midTier, 1);
+  const c1Hyper = getPartUpgradeCost(hyperTier, 1);
+  assert.ok(c1Mid > c1Start, `Expected Tier 3 upgrade (${c1Mid}) > Tier 1 (${c1Start})`);
+  assert.ok(c1Hyper > c1Mid, `Expected Tier 5 hypercar upgrade (${c1Hyper}) > Tier 3 (${c1Mid})`);
+  assert.ok(getPartUpgradeCost(hyperTier, 4) > c1Hyper, 'Higher stage levels must cost strictly more');
+
+  const easyStarterReward = computeRaceRewards({
+    mode: 'circuit',
+    difficulty: 'Easy',
+    won: true,
+    busted: false,
+    knockedOut: false,
+    tollboothExpired: false,
+    position: 1,
+    carTier: 1,
+    carPrice: 0,
+    sessionBounty: 1000,
+    highestHeat: 1,
+    copsTakedowns: 0,
+    roadblocksBreached: 0,
+    tollboothCheckpoint: 0,
+    tollboothTimeLeftMs: 0,
+  });
+
+  const expertHyperHeatReward = computeRaceRewards({
+    mode: 'circuit',
+    difficulty: 'Expert',
+    won: true,
+    busted: false,
+    knockedOut: false,
+    tollboothExpired: false,
+    position: 1,
+    carTier: 5,
+    carPrice: hyperTier.price,
+    sessionBounty: 18000,
+    highestHeat: 5,
+    copsTakedowns: 4,
+    roadblocksBreached: 3,
+    tollboothCheckpoint: 0,
+    tollboothTimeLeftMs: 0,
+  });
+
+  assert.ok(expertHyperHeatReward.difficultyBonusCash > 0);
+  assert.ok(expertHyperHeatReward.prestigeBonusCash > 0);
+  assert.ok(expertHyperHeatReward.heatBonusCash > 0);
+  assert.ok(
+    expertHyperHeatReward.cashEarned > easyStarterReward.cashEarned * 2.5,
+    'Expert + Tier 5 + Heat 5 reward should massively exceed Easy Tier 1 starter reward',
+  );
+  assert.ok(expertHyperHeatReward.bountyEarned > easyStarterReward.bountyEarned);
+});
+
+test('Test #44: Hard and Expert AI opponents sustain aggressive corner-exit pace without stalling', () => {
+  assert.ok(AI_TUNING_CONFIG.RUBBER_AHEAD_SCALE <= 0.12, 'AI ahead slowdown scale must stay gentle');
+  for (const diff of ['Hard', 'Expert'] as const) {
+    const profile = DIFFICULTY_AI_PROFILES[diff];
+    assert.ok(profile.cornerConfidence >= 1.15, `${diff} cornerConfidence too low`);
+  }
+
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      font: '12px sans-serif',
+      textAlign: 'center',
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop; } },
+  );
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 256, height: 256, style: {}, getContext: () => fakeCtx, toDataURL: () => '' }),
+  };
+
+  try {
+    const track = buildTrack('rockport_loop', 1, 'noon_clear');
+    const rivalSpec = CARS.find((c) => c.id === 'm4_gts')!;
+    const playerCfg = getDefaultCarConfig(rivalSpec.id);
+    const { tuning, defaultAssists: assists } = HANDLING_PRESETS.balanced;
+    const startS = track.samples[0];
+    const ai: AiRacerView = {
+      id: 'ai_expert_probe',
+      name: 'Expert Probe',
+      isPlayer: false,
+      spec: rivalSpec,
+      pos: startS.point.clone(),
+      heading: Math.atan2(-startS.tangent.x, -startS.tangent.z),
+      forwardSpeed: 0,
+      lateralSpeed: 0,
+      steerAngle: 0,
+      pitch: 0,
+      roll: 0,
+      airHeight: 0,
+      trackIdx: 0,
+      totalProgress: 0,
+      laneTarget: 0,
+      aiSkill: 0.96,
+      activeShortcutId: null,
+      copSlowdownTimer: 0,
+      finished: false,
+      knockedOut: false,
+      busted: false,
+    };
+    const ghostPlayer: AiRacerView = {
+      ...ai,
+      id: 'player',
+      isPlayer: true,
+      pos: new THREE.Vector3(99999, 0, 99999),
+    };
+    const brain = createAiBrainState(0, rivalSpec, playerCfg, 'Expert', 1, false, 0, tuning, assists, 'noon_clear', 'rockport_loop');
+    const dt = 1 / 120;
+    let maxSpeedMs = 0;
+    for (let i = 0; i < 420; i++) {
+      stepAiRacerPhysics(
+        ai,
+        brain,
+        track,
+        ghostPlayer,
+        [ai],
+        [],
+        [],
+        'Expert',
+        { ...DEFAULT_AI_SETTINGS, rubberBanding: 'off', mistakeRate: 0 },
+        tuning,
+        assists,
+        'noon_clear',
+        dt,
+        dt,
+        0,
+        [],
+        playerCfg,
+        { totalLaps: 2, aiLap: 1, raceElapsedSec: i * dt },
+      );
+      ai.pos.x += (-Math.sin(ai.heading) * ai.forwardSpeed + Math.cos(ai.heading) * ai.lateralSpeed) * dt;
+      ai.pos.z += (-Math.cos(ai.heading) * ai.forwardSpeed - Math.sin(ai.heading) * ai.lateralSpeed) * dt;
+      const info = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, ai.trackIdx, ai.pos.y);
+      ai.trackIdx = info.sample.index;
+      ai.totalProgress = info.sample.progress;
+      maxSpeedMs = Math.max(maxSpeedMs, ai.forwardSpeed);
+    }
+    assert.ok(maxSpeedMs > 48, `Expert AI top pace after 3.5s was too slow (${(maxSpeedMs * 3.6).toFixed(1)} km/h)`);
+    assert.equal(brain.mistakeCount, 0, 'Expert AI must not execute artificial slowdown mistakes');
+    track.dispose();
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('Test #45: resolveVehicleRampInteraction climbs front mouth cleanly and deflects lateral & rear hits', () => {
+  const ramps = [
+    {
+      position: { x: 0, z: 0 },
+      tangent: { x: 0, z: -1 },
+      right: { x: 1, z: 0 },
+      length: 12,
+      halfWidth: 3.0,
+      height: 3.2,
+      launchAngle: 0.28,
+    },
+  ];
+
+  // 1. Clean sequential front entry along -Z from mouth (along = 1.8 -> 5.5 -> 11.4 lip)
+  const frontMouth = resolveVehicleRampInteraction({
+    posX: 0,
+    posZ: -1.8,
+    airHeight: 0,
+    verticalVel: 0,
+    forwardSpeed: 45,
+    lateralSpeed: 0,
+    heading: 0,
+    vehicleHalfW: 1.0,
+    vehicleHalfL: 2.2,
+    nosActive: false,
+    allowLipLaunch: true,
+    ramps,
+  });
+  assert.equal(frontMouth.sideOrBackWallHit, false);
+  assert.ok(frontMouth.airHeight > 0.1, 'Front mouth entry should climb onto ramp');
+  assert.ok(frontMouth.rampSlopePitch > 0, 'Front entry should pitch vehicle up the ramp');
+
+  const frontLip = resolveVehicleRampInteraction({
+    posX: 0,
+    posZ: -11.4,
+    airHeight: 3.0,
+    verticalVel: 2.0,
+    forwardSpeed: 55,
+    lateralSpeed: 0,
+    heading: 0,
+    vehicleHalfW: 1.0,
+    vehicleHalfL: 2.2,
+    nosActive: true,
+    allowLipLaunch: true,
+    ramps,
+  });
+  assert.equal(frontLip.sideOrBackWallHit, false);
+  assert.equal(frontLip.lipLaunched, true, 'Reaching ramp lip at speed should launch cleanly');
+  assert.ok(frontLip.verticalVel > 8, 'Lip launch should impart strong upward velocity');
+
+  // 2. Side penetration attempt into the tall middle section (z = -8 => along = 8, lat = 2.8)
+  const sideHit = resolveVehicleRampInteraction({
+    posX: 2.8,
+    posZ: -8,
+    airHeight: 0,
+    verticalVel: 0,
+    forwardSpeed: 30,
+    lateralSpeed: -10,
+    heading: Math.PI * 0.5, // driving sideways (-X) toward ramp side wall
+    vehicleHalfW: 1.0,
+    vehicleHalfL: 2.2,
+    nosActive: false,
+    allowLipLaunch: false,
+    ramps,
+  });
+  assert.equal(sideHit.sideOrBackWallHit, true, 'Hitting ramp side below deck must register solid side collision');
+  assert.ok(sideHit.posX > 3.2, `Side collision must push vehicle outside wall (got x=${sideHit.posX.toFixed(2)})`);
+
+  // 3. Rear vertical cliff penetration attempt (driving +Z toward rear lip along = 12.4)
+  const rearHit = resolveVehicleRampInteraction({
+    posX: 0,
+    posZ: -12.4,
+    airHeight: 0,
+    verticalVel: 0,
+    forwardSpeed: 35,
+    lateralSpeed: 0,
+    heading: Math.PI, // driving +Z into the back cliff
+    vehicleHalfW: 1.0,
+    vehicleHalfL: 2.2,
+    nosActive: false,
+    allowLipLaunch: false,
+    ramps,
+  });
+  assert.equal(rearHit.sideOrBackWallHit, true, 'Hitting rear cliff face of ramp must collide solidly');
+  assert.ok(rearHit.posZ <= -12.9, `Rear hit must push vehicle behind vertical face (got z=${rearHit.posZ.toFixed(2)})`);
+});
+
+test('Test #46: buildCarMesh creates genuinely distinct 3D geometry silhouettes across showroom car models', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const fakeCtx = {
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    fillRect: () => {},
+    clearRect: () => {},
+    fillText: () => {},
+    measureText: () => ({ width: 20 }),
+    beginPath: () => {},
+    arc: () => {},
+    fill: () => {},
+    stroke: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    closePath: () => {},
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    font: '12px sans-serif',
+    textAlign: 'center',
+  };
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 128, height: 128, getContext: () => fakeCtx }),
+  };
+
+  try {
+    const shadowTex = new THREE.Texture();
+    const ids = ['golf_gti', 'suprafd_mk4', 'vipera_gts', 'm4_gts', 'carrera_gtx'];
+    const signatures = new Set<string>();
+
+    for (const id of ids) {
+      const spec = CARS.find((c) => c.id === id)!;
+      assert.ok(spec, `Missing car spec for ${id}`);
+      const built = buildCarMesh({
+        spec,
+        paintHex: spec.defaultPaint,
+        livery: 'clean',
+        rimStyle: 'chrome',
+        shadowTexture: shadowTex,
+        maxAnisotropy: 1,
+        isSoftwareGl: false,
+        upgradeLevels: { engineLevel: 1, turboLevel: 1, nitrousLevel: 1, tiresLevel: 1 },
+      });
+
+      let totalVerts = 0;
+      const box = new THREE.Box3();
+      built.bodyGroup.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          totalVerts += m.geometry.attributes.position?.count ?? 0;
+          m.geometry.computeBoundingBox();
+          if (m.geometry.boundingBox) box.union(m.geometry.boundingBox);
+        }
+      });
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const sig = `${Math.round(totalVerts)}_${size.x.toFixed(2)}_${size.y.toFixed(2)}_${size.z.toFixed(2)}`;
+      signatures.add(sig);
+      built.dispose();
+    }
+
+    assert.equal(signatures.size, ids.length, 'Every distinct car model must produce unique 3D mesh signature');
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('Test #47: Camera chase distances pull back cleanly and POV presets clear car cabin bounds', () => {
+  // Default chase_far is pulled well back (> 7.8m) and chase_wide goes even wider
+  assert.ok(CAMERA_MODE_SPECS.chase_far.baseDist >= 7.8, 'Default chase_far must sit comfortably behind car');
+  assert.ok(
+    CAMERA_MODE_SPECS.chase_wide.baseDist > CAMERA_MODE_SPECS.chase_far.baseDist &&
+      CAMERA_MODE_SPECS.chase_far.baseDist > CAMERA_MODE_SPECS.chase_close.baseDist,
+    'Chase camera presets must preserve Wide > Standard > Close distance hierarchy',
+  );
+
+  // First-person POV modes stay clear of opaque cabin/windshield geometry
+  assert.equal(CAMERA_MODE_SPECS.pov.isFirstPerson, true);
+  assert.ok(CAMERA_MODE_SPECS.pov.mountY >= 1.44, 'Driver POV must clear car roof height');
+  assert.ok(CAMERA_MODE_SPECS.hood.mountAhead >= 1.25, 'Hood cam must sit ahead of windshield slope');
+  assert.ok(CAMERA_MODE_SPECS.bumper.mountAhead >= 2.35, 'Bumper cam must sit clear of front nose');
+
+  // Cycling visits all 6 POVs cleanly and normalizes unknown values
+  const visited = new Set<string>();
+  let cursor = getDefaultDriverSettings(false).cameraMode;
+  assert.equal(cursor, 'chase_far');
+  for (let i = 0; i < CAMERA_MODE_ORDER.length; i++) {
+    visited.add(cursor);
+    cursor = getNextCameraMode(cursor);
+  }
+  assert.equal(visited.size, CAMERA_MODE_ORDER.length);
+  assert.equal(cursor, 'chase_far');
+  assert.equal(normalizeCameraMode('pov'), 'pov');
+  assert.equal(normalizeCameraMode('chase_wide'), 'chase_wide');
+  assert.equal(normalizeCameraMode('invalid_mode'), 'chase_far');
+});
+
+test('Test #48: Dynamic AI scaling adapts speed, cornering aggression, and catch-up intensity to player performance & race progress', () => {
+  // 1. High-performing player near final stretch escalates AI speed, corner aggression, catch-up, and NOS urgency
+  const earlyStruggle = computeDynamicAiScaling({
+    difficulty: 'Medium',
+    raceProgress: 0.08,
+    playerPerfScore: 0.22,
+    gapMeters: 90,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+  });
+  const lateDominance = computeDynamicAiScaling({
+    difficulty: 'Medium',
+    raceProgress: 0.88,
+    playerPerfScore: 0.94,
+    gapMeters: 90,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+  });
+  assert.ok(lateDominance.speedScale > earlyStruggle.speedScale, 'High player performance & late progress must raise AI speedScale');
+  assert.ok(lateDominance.cornerAggressionScale > earlyStruggle.cornerAggressionScale, 'Cornering aggression must ramp up under pressure');
+  assert.ok(lateDominance.catchUpIntensity > earlyStruggle.catchUpIntensity, 'Catch-up intensity must scale up when trailing a fast player');
+  assert.ok(lateDominance.catchUpPaceBonus > earlyStruggle.catchUpPaceBonus, 'Trailing pace bonus must strengthen late in competitive races');
+  assert.ok(lateDominance.nosAggressionScale > earlyStruggle.nosAggressionScale, 'NOS urgency must rise when battling strong players');
+  assert.ok(lateDominance.mistakeScale < earlyStruggle.mistakeScale, 'Unforced AI mistake frequency must drop in final stretch duels');
+
+  // 2. Difficulty hierarchy holds at matched inputs & Boss bias raises tension
+  const easyLate = computeDynamicAiScaling({
+    difficulty: 'Easy',
+    raceProgress: 0.85,
+    playerPerfScore: 0.85,
+    gapMeters: 60,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+  });
+  const expertLate = computeDynamicAiScaling({
+    difficulty: 'Expert',
+    raceProgress: 0.85,
+    playerPerfScore: 0.85,
+    gapMeters: 60,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+  });
+  assert.ok(expertLate.speedScale > easyLate.speedScale && expertLate.cornerAggressionScale > easyLate.cornerAggressionScale);
+
+  // 3. Honors rubberBanding === 'off' and adaptiveIntensity === false strictly
+  const noCatchUp = computeDynamicAiScaling({
+    difficulty: 'Hard',
+    raceProgress: 0.9,
+    playerPerfScore: 0.95,
+    gapMeters: 120,
+    rubberBanding: 'off',
+    adaptiveIntensity: true,
+  });
+  assert.equal(noCatchUp.catchUpIntensity, 1.0);
+  assert.equal(noCatchUp.catchUpPaceBonus, 0);
+
+  const staticAi = computeDynamicAiScaling({
+    difficulty: 'Hard',
+    raceProgress: 0.9,
+    playerPerfScore: 0.95,
+    gapMeters: 120,
+    rubberBanding: 'light',
+    adaptiveIntensity: false,
+  });
+  assert.equal(staticAi.speedScale, 1.0);
+  assert.equal(staticAi.cornerAggressionScale, 1.0);
+  assert.equal(staticAi.catchUpIntensity, 1.0);
+
+  // 4. Rolling player performance tracker rises on fast/clean boosting and drops cleanly on scrapes/crashes
+  let perf = 0.5;
+  let penalty = 0;
+  for (let i = 0; i < 60; i++) {
+    const res = stepPlayerPerformanceScore(perf, penalty, 72, 75, true, false, 0, 0.05);
+    perf = res.score;
+    penalty = res.crashPenalty;
+  }
+  assert.ok(perf > 0.78, `Sustained fast clean driving should push perf score > 0.78 (got ${perf.toFixed(2)})`);
+
+  let crashedPerf = perf;
+  let crashedPenalty = 0.65;
+  for (let i = 0; i < 40; i++) {
+    const res = stepPlayerPerformanceScore(crashedPerf, crashedPenalty, 14, 75, false, true, 0.8, 0.05);
+    crashedPerf = res.score;
+    crashedPenalty = res.crashPenalty;
+  }
+  assert.ok(crashedPerf < perf - 0.35, `Crashes and off-track stalls must pull perf score down sharply (got ${crashedPerf.toFixed(2)})`);
+  assert.equal(computeRaceProgressNormalized(1.5, 1.2, 3), 0.5);
+});
+
+test('Test #49: Responsive high-speed turn-in, counter-steer snap, and 60 FPS heavy-jitter pacing', () => {
+  // High-speed turn-in remains responsive without excessive numbness while preserving realistic lateral grip
+  const dynTurn = createVehicleDynamicsState();
+  const outTurn = makeOutput();
+  const inTurn = makeBaseStepInput({
+    forwardSpeed: 62, // ~223 km/h
+    throttleInput: true,
+    rawSteerInput: 0.75,
+    steerAngle: 0.34,
+  });
+  for (let i = 0; i < 12; i++) {
+    stepVehiclePhysics(dynTurn, inTurn, outTurn);
+    inTurn.forwardSpeed = outTurn.forwardSpeed;
+    inTurn.lateralSpeed = outTurn.lateralSpeed;
+  }
+  assert.ok(Math.abs(outTurn.yawRate) > 0.42, `Expected crisp high-speed turn-in yaw > 0.42 rad/s at 223 km/h, got ${outTurn.yawRate.toFixed(3)}`);
+
+  // Severe 60Hz compositor jitter (13.9ms..19.2ms alternating rAF ticks) holds ~60 FPS cleanly without dropping to 30 FPS
+  const pacer = createFramePacerState();
+  resetFramePacer(pacer, 1000);
+  let now = 1000;
+  let rendered = 0;
+  for (let i = 0; i < 240; i++) {
+    const jitter = i % 2 === 0 ? -2.7 : 2.7; // 13.97ms then 19.37ms (~16.67ms mean)
+    now += 16.6667 + jitter;
+    const step = stepFramePacer(pacer, now, 60, 0.04);
+    if (step.shouldRender) rendered++;
+  }
+  const effectiveFps = rendered / ((now - 1000) / 1000);
+  assert.ok(effectiveFps >= 57.5 && effectiveFps <= 61.5, `60 FPS mode must stay smooth under heavy 60Hz jitter (got ${effectiveFps.toFixed(2)} FPS)`);
+});
+
+test('Test #50: Overtake momentum tracker and 3-sector lap split timer award passes and compute PB deltas accurately', () => {
+  const ovState = createOvertakeTrackerState(4);
+  // 1. Launch scramble (< 2.2s) ignores position shuffle
+  const early = stepOvertakeTracker(ovState, 2, 1200, 34, 0.1);
+  assert.equal(early.triggered, false);
+  assert.equal(ovState.totalOvertakes, 0);
+
+  // 2. Clean overtake from P2 -> P1 after scramble awards +8% NOS + P1 bonus bounty & enters cooldown
+  const passToP1 = stepOvertakeTracker(ovState, 1, 5200, 46, 0.1);
+  assert.equal(passToP1.triggered, true);
+  assert.equal(passToP1.passedCount, 1);
+  assert.equal(passToP1.newPosition, 1);
+  assert.equal(passToP1.nosBonus, 8);
+  assert.equal(passToP1.baseBounty, 600);
+  assert.equal(ovState.totalOvertakes, 1);
+
+  // 3. Quick oscillation within 1.85s cooldown must not farm points
+  stepOvertakeTracker(ovState, 2, 5400, 44, 0.1);
+  const blocked = stepOvertakeTracker(ovState, 1, 5600, 45, 0.1);
+  assert.equal(blocked.triggered, false);
+
+  // 4. 3-sector lap split timing records lap 1 baseline then negative PB / positive slower splits on lap 2
+  const sec = createSectorSplitState();
+  const s1L1 = stepSectorSplit(sec, 0.34, false, 10000);
+  assert.equal(s1L1.completedSector, 1);
+  assert.equal(s1L1.isPersonalBest, true);
+
+  const s2L1 = stepSectorSplit(sec, 0.67, false, 22000); // 12.0s S2
+  assert.equal(s2L1.completedSector, 2);
+
+  const s3L1 = stepSectorSplit(sec, 0.01, true, 35000); // 13.0s S3
+  assert.equal(s3L1.completedSector, 3);
+
+  // Lap 2 S1 faster by 1.2s -> -1200ms PB
+  const s1L2 = stepSectorSplit(sec, 0.34, false, 43800); // 8.8s vs 10.0s
+  assert.equal(s1L2.completedSector, 1);
+  assert.equal(s1L2.isPersonalBest, true);
+  assert.equal(s1L2.deltaMs, -1200);
+
+  // Lap 2 S2 slower by 0.8s -> +800ms
+  const s2L2 = stepSectorSplit(sec, 0.67, false, 56600); // 12.8s vs 12.0s
+  assert.equal(s2L2.completedSector, 2);
+  assert.equal(s2L2.isPersonalBest, false);
+  assert.equal(s2L2.deltaMs, 800);
+});
+
+test('Test #51: Rear-view threat radar, micro-hitstop freeze, and NOS redline ignition surge behave deterministically', () => {
+  // Forward along -Z, Right along +X
+  const threat = selectNearestRearThreat(0, -1, 1, 0, 0, -45, [
+    { kind: 'rival', name: 'RAZOR', dx: -2.6, dz: 14, vx: 0, vz: -52 }, // left behind closing fast
+    { kind: 'cop', name: 'RPD UNIT', dx: 2.2, dz: 12, vx: 0, vz: -53 }, // right behind closer + cop bias
+    { kind: 'rival', name: 'AHEAD CAR', dx: 0, dz: -15, vx: 0, vz: -48 }, // ahead -> ignored
+    { kind: 'cop', name: 'FAR COP', dx: 0, dz: 40, vx: 0, vz: -60 }, // >28m behind -> ignored
+  ]);
+  assert.ok(threat !== null);
+  assert.equal(threat.kind, 'cop');
+  assert.equal(threat.side, 'right');
+  assert.equal(threat.closing, true);
+  assert.ok(threat.distanceM >= 11 && threat.distanceM <= 13);
+
+  // Hitstop timer freezes physics for 45ms then resumes
+  const h1 = stepHitstopTimer(0.045, 0.016);
+  assert.equal(h1.frozen, true);
+  assert.ok(Math.abs(h1.nextTimerSec - 0.029) < 0.0001);
+  const h2 = stepHitstopTimer(h1.nextTimerSec, 0.04);
+  assert.equal(h2.frozen, true);
+  assert.equal(h2.nextTimerSec, 0);
+  const h3 = stepHitstopTimer(h2.nextTimerSec, 0.016);
+  assert.equal(h3.frozen, false);
+
+  // NOS ignition surge grants stronger kick & shockwave at redline RPM >= 0.78
+  const midSurge = evaluateNosIgnitionSurge(0.55, 3, 45);
+  const redlineSurge = evaluateNosIgnitionSurge(0.84, 4, 45);
+  assert.equal(midSurge.redlineBonus, false);
+  assert.equal(redlineSurge.redlineBonus, true);
+  assert.ok(redlineSurge.speedKickMs > midSurge.speedKickMs);
+  assert.ok(redlineSurge.shockwaveScale > midSurge.shockwaveScale);
+});
+
+test('Test #52: Hard & Expert rules strictly penalize wall-riding/damage, cut free rewinds/NOS, spawn oncoming lanes, and eliminate AI mercy slowdowns', () => {
+  const easyRules = getDifficultyChallengeRules('Easy');
+  const hardRules = getDifficultyChallengeRules('Hard');
+  const expertRules = getDifficultyChallengeRules('Expert');
+
+  assert.equal(easyRules.rewindsAllowed, 3);
+  assert.equal(hardRules.rewindsAllowed, 1);
+  assert.equal(expertRules.rewindsAllowed, 0);
+
+  assert.ok(hardRules.passiveNosRegenScale <= 0.5 && expertRules.passiveNosRegenScale < hardRules.passiveNosRegenScale);
+  assert.ok(hardRules.wallScrubLight < easyRules.wallScrubLight);
+  assert.ok(hardRules.wallGrindDragPerSec > easyRules.wallGrindDragPerSec);
+  assert.ok(expertRules.playerDamageMult > hardRules.playerDamageMult && hardRules.playerDamageMult > easyRules.playerDamageMult);
+  assert.ok(expertRules.damageDragMax > hardRules.damageDragMax && hardRules.damageDragMax > easyRules.damageDragMax);
+  assert.ok(expertRules.alignmentPullMax > hardRules.alignmentPullMax && hardRules.alignmentPullMax > 0);
+  assert.equal(easyRules.totaledDamageThreshold, null);
+  assert.ok(hardRules.totaledDamageThreshold !== null && expertRules.totaledDamageThreshold !== null);
+  assert.ok(expertRules.totaledDamageThreshold! <= hardRules.totaledDamageThreshold!);
+  assert.ok(expertRules.bustRateMult > hardRules.bustRateMult && hardRules.bustRateMult > easyRules.bustRateMult);
+
+  // Oncoming traffic spawns strictly on negative (left) lane offsets when oncomingFraction > 0
+  const trafficSlots = generateTrafficSpawnSlots(40, 1200, 14, hardRules.oncomingTrafficFraction);
+  const oncomingSlots = trafficSlots.filter((s) => s.isOncoming);
+  const sameDirSlots = trafficSlots.filter((s) => !s.isOncoming);
+  assert.ok(oncomingSlots.length >= 10 && oncomingSlots.length <= 24, `Expected oncoming mix, got ${oncomingSlots.length}`);
+  assert.ok(sameDirSlots.length > 0);
+  for (const opp of oncomingSlots) {
+    assert.ok(opp.laneOffset < 0, `Oncoming car must be in left lane (<0), got ${opp.laneOffset}`);
+  }
+  for (const same of sameDirSlots) {
+    assert.ok(same.laneOffset > 0, `Same-direction car when oncoming is active must stay right (>0), got ${same.laneOffset}`);
+  }
+
+  // Hard & Expert AI never slow down when ahead of the player
+  assert.equal(computeRubberBandTargetMultiplier(-180, 'Hard', 'light'), 1.0);
+  assert.equal(computeRubberBandTargetMultiplier(-180, 'Expert', 'classic'), 1.0);
+  assert.ok(computeRubberBandTargetMultiplier(160, 'Hard', 'light') >= 1.32);
+  assert.ok(computeRubberBandTargetMultiplier(160, 'Expert', 'light') >= 1.40);
+
+  // Hard & Expert dynamic scaling exceeds Easy
+  const hardScale = computeDynamicAiScaling({
+    difficulty: 'Hard',
+    raceProgress: 0.7,
+    playerPerfScore: 0.85,
+    gapMeters: 80,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+    isBoss: false,
+  });
+  const easyScale = computeDynamicAiScaling({
+    difficulty: 'Easy',
+    raceProgress: 0.7,
+    playerPerfScore: 0.85,
+    gapMeters: 80,
+    rubberBanding: 'light',
+    adaptiveIntensity: true,
+    isBoss: false,
+  });
+  assert.ok(hardScale.speedScale > easyScale.speedScale);
+  assert.ok(hardScale.cornerAggressionScale > easyScale.cornerAggressionScale);
+
+  // Default driver settings persist difficultyMode cleanly
+  const defSettings = getDefaultDriverSettings(false);
+  assert.equal(defSettings.difficultyMode, 'auto');
+});
+
+

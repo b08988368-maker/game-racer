@@ -18,13 +18,13 @@ export const HEAT_POLICE_SPECS: Record<number, HeatPoliceSpec> = {
   1: {
     heat: 1,
     unitName: 'RPD Patrol Cruiser',
-    topSpeedKmh: 248,
-    accelMps2: 13.6,
-    maxSteerRate: 2.7,
-    massKg: 1840,
-    rhinoTopSpeedKmh: 235,
-    rhinoMassKg: 3350,
-    losRangeM: 126,
+    topSpeedKmh: 274,
+    accelMps2: 16.8,
+    maxSteerRate: 2.85,
+    massKg: 1880,
+    rhinoTopSpeedKmh: 252,
+    rhinoMassKg: 3400,
+    losRangeM: 145,
     helicopterLocked: false,
     roadblockAllowed: false,
     desiredUnitsMin: 3,
@@ -33,13 +33,13 @@ export const HEAT_POLICE_SPECS: Record<number, HeatPoliceSpec> = {
   2: {
     heat: 2,
     unitName: 'RPD Pursuit Unit',
-    topSpeedKmh: 274,
-    accelMps2: 15.2,
-    maxSteerRate: 2.82,
-    massKg: 1880,
-    rhinoTopSpeedKmh: 248,
-    rhinoMassKg: 3420,
-    losRangeM: 136,
+    topSpeedKmh: 298,
+    accelMps2: 18.6,
+    maxSteerRate: 2.98,
+    massKg: 1920,
+    rhinoTopSpeedKmh: 268,
+    rhinoMassKg: 3480,
+    losRangeM: 158,
     helicopterLocked: false,
     roadblockAllowed: true,
     desiredUnitsMin: 4,
@@ -47,58 +47,58 @@ export const HEAT_POLICE_SPECS: Record<number, HeatPoliceSpec> = {
   },
   3: {
     heat: 3,
-    unitName: 'State Interceptor + Rhinos',
-    topSpeedKmh: 302,
-    accelMps2: 16.8,
-    maxSteerRate: 2.96,
-    massKg: 1820,
-    rhinoTopSpeedKmh: 262,
-    rhinoMassKg: 3560,
-    losRangeM: 146,
+    unitName: 'State Interceptor + Roadblock Barrage',
+    topSpeedKmh: 332,
+    accelMps2: 21.4,
+    maxSteerRate: 3.16,
+    massKg: 1860,
+    rhinoTopSpeedKmh: 292,
+    rhinoMassKg: 3650,
+    losRangeM: 175,
     helicopterLocked: false,
     roadblockAllowed: true,
-    desiredUnitsMin: 4,
-    desiredUnitsMax: 6,
+    desiredUnitsMin: 5,
+    desiredUnitsMax: 7,
   },
   4: {
     heat: 4,
-    unitName: 'Federal Corvette + Chopper',
-    topSpeedKmh: 332,
-    accelMps2: 18.8,
-    maxSteerRate: 3.12,
-    massKg: 1760,
-    rhinoTopSpeedKmh: 274,
-    rhinoMassKg: 3650,
-    losRangeM: 140,
+    unitName: 'Federal Corvette + Twin Rhino Barrage',
+    topSpeedKmh: 358,
+    accelMps2: 23.6,
+    maxSteerRate: 3.32,
+    massKg: 1820,
+    rhinoTopSpeedKmh: 308,
+    rhinoMassKg: 3780,
+    losRangeM: 188,
     helicopterLocked: true,
     roadblockAllowed: true,
-    desiredUnitsMin: 4,
-    desiredUnitsMax: 6,
+    desiredUnitsMin: 6,
+    desiredUnitsMax: 8,
   },
   5: {
     heat: 5,
-    unitName: 'Cross Elite Task Force',
-    topSpeedKmh: 358,
-    accelMps2: 20.8,
-    maxSteerRate: 3.3,
-    massKg: 1820,
-    rhinoTopSpeedKmh: 290,
-    rhinoMassKg: 3800,
-    losRangeM: 150,
+    unitName: 'Cross Condition-5 Full Barrage',
+    topSpeedKmh: 386,
+    accelMps2: 26.0,
+    maxSteerRate: 3.48,
+    massKg: 1880,
+    rhinoTopSpeedKmh: 326,
+    rhinoMassKg: 3960,
+    losRangeM: 204,
     helicopterLocked: true,
     roadblockAllowed: true,
-    desiredUnitsMin: 5,
-    desiredUnitsMax: 6,
+    desiredUnitsMin: 7,
+    desiredUnitsMax: 9,
   },
 };
 
-export const POLICE_DESPAWN_DIST_M = 285;
-export const POLICE_SPAWN_AHEAD_MIN_SAMPLES = 55;
-export const POLICE_SPAWN_AHEAD_MAX_SAMPLES = 78;
-export const POLICE_PURSUIT_BREAKER_RADIUS_M = 38;
-export const POLICE_COOLDOWN_EVADE_BASE_RATE = 18;
-export const POLICE_COOLDOWN_BAY_EVADE_RATE = 58;
-export const POLICE_LOS_BREAK_GRACE_SEC = 1.25;
+export const POLICE_DESPAWN_DIST_M = 310;
+export const POLICE_SPAWN_AHEAD_MIN_SAMPLES = 52;
+export const POLICE_SPAWN_AHEAD_MAX_SAMPLES = 74;
+export const POLICE_PURSUIT_BREAKER_RADIUS_M = 36;
+export const POLICE_COOLDOWN_EVADE_BASE_RATE = 12.5;
+export const POLICE_COOLDOWN_BAY_EVADE_RATE = 38;
+export const POLICE_LOS_BREAK_GRACE_SEC = 2.0;
 
 /** Dramatic Takedown & Crash Camera constants */
 export const TAKEDOWN_CAM_DURATION_SEC = 0.78;

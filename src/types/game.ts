@@ -53,6 +53,7 @@ export type EnvironmentId =
   | 'mediterranean_day';
 
 export type TrackDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Expert';
+export type DifficultyOverride = 'auto' | TrackDifficulty;
 
 export type LiveryStyle =
   | 'clean'
@@ -91,7 +92,7 @@ export type EngineSoundProfile =
   | 'flat6_gt'
   | 'electric_whine';
 
-export type CameraMode = 'chase_far' | 'chase_close' | 'hood' | 'bumper';
+export type CameraMode = 'chase_far' | 'chase_wide' | 'chase_close' | 'pov' | 'hood' | 'bumper';
 export type GarageCameraPreset = 'orbit' | 'front' | 'side' | 'rear';
 
 export type PursuitState = 'none' | 'pursuit' | 'cooldown' | 'evaded' | 'busted';
@@ -187,10 +188,13 @@ export interface GarageCarConfig {
   hoodStyle?: HoodStyle;
   exhaustStyle?: ExhaustStyle;
   rimStyle: RimStyle;
+  rimHex?: string;
   rimDesign?: RimDesign;
   caliperHex?: string;
   windowTint?: WindowTintStyle;
+  windowTintHex?: string;
   headlightTint?: HeadlightTintStyle;
+  headlightHex?: string;
   underglowHex?: string;
   stanceHeight?: number; // -1 (Slammed), 0 (Street), 1 (Track)
   camberDeg?: number; // 0..6 negative wheel camber degrees
@@ -301,6 +305,7 @@ export interface AiDebugEntry {
   nitrous: number;
   skill: number; // 0..1 adaptive driver skill
   adaptiveMult: number; // smoothed rubber-band multiplier
+  dynamicScale?: number; // dynamic scaling composite factor
   mistakes: number;
   gapMeters: number; // positive = player ahead of AI
 }
@@ -411,6 +416,7 @@ export interface RaceTelemetry {
   minimapBlips: MinimapBlip[];
   cameraMode: CameraMode;
   fps?: number;
+  targetFps?: 30 | 60;
   surfaceType?: SurfaceType;
   handlingMode?: HandlingMode;
   gamepadConnected?: boolean;
@@ -430,6 +436,15 @@ export interface RaceTelemetry {
   inCooldownZone?: boolean;
   helicopterActive?: boolean;
   takedownCamActive?: boolean;
+  rearThreat?: {
+    kind: 'rival' | 'cop' | 'rhino';
+    name: string;
+    distanceM: number;
+    side: 'left' | 'center' | 'right';
+    closing: boolean;
+  } | null;
+  overtakesCount?: number;
+  lastSectorDeltaMs?: number | null;
   devTelemetry?: DevTelemetryData;
 }
 
@@ -462,4 +477,9 @@ export interface RaceResult {
   isNewTrackWin?: boolean;
   rivalDefeated?: BlacklistRival;
   bossCarAwarded?: CarSpec;
+  difficultyUsed?: TrackDifficulty;
+  difficultyBonusCash?: number;
+  heatBonusCash?: number;
+  prestigeBonusCash?: number;
+  roadblocksBreached?: number;
 }

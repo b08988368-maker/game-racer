@@ -1,8 +1,10 @@
+import { CameraMode, DifficultyOverride } from '../types/game';
 import { AiSettings, DEFAULT_AI_SETTINGS } from './aiConfig';
 import { AssistSettings, HANDLING_PRESETS, HandlingMode, PhysicsTuningParams } from './physicsConfig';
 import { WeatherMode } from './weatherConfig';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type FpsMode = 30 | 60;
 export type TouchControlsMode = 'auto' | 'always' | 'off';
 
 export type ControlAction =
@@ -76,6 +78,159 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQuality, GraphicsQualitySp
     particleRateScale: 1.0,
   },
 };
+
+export interface FpsModeSpec {
+  id: FpsMode;
+  label: string;
+  badge: string;
+  description: string;
+}
+
+export const FPS_MODE_SPECS: Record<FpsMode, FpsModeSpec> = {
+  30: {
+    id: 30,
+    label: '30 FPS',
+    badge: 'SMOOTH LOCK',
+    description: 'Locked 30 FPS cadence with full 120Hz physics & half GPU load for steady frame pacing.',
+  },
+  60: {
+    id: 60,
+    label: '60 FPS',
+    badge: 'ULTRA SMOOTH',
+    description: 'Locked 60 FPS high-response rendering with crisp camera tracking & minimal latency.',
+  },
+};
+
+export function normalizeFpsMode(v: unknown): FpsMode {
+  return v === 30 ? 30 : 60;
+}
+
+export interface CameraModeSpec {
+  id: CameraMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+  isFirstPerson: boolean;
+  baseDist: number;
+  speedDistAdd: number;
+  baseHeight: number;
+  lookAhead: number;
+  lookY: number;
+  baseFov: number;
+  mountAhead: number;
+  mountY: number;
+}
+
+export const CAMERA_MODE_ORDER: CameraMode[] = [
+  'chase_far',
+  'chase_wide',
+  'pov',
+  'hood',
+  'bumper',
+  'chase_close',
+];
+
+export const CAMERA_MODE_SPECS: Record<CameraMode, CameraModeSpec> = {
+  chase_far: {
+    id: 'chase_far',
+    label: 'Chase Standard',
+    shortLabel: 'CHASE',
+    description: 'Pulled-back chase cam with clear corner & traffic visibility.',
+    isFirstPerson: false,
+    baseDist: 8.1,
+    speedDistAdd: 1.65,
+    baseHeight: 2.86,
+    lookAhead: 25,
+    lookY: 1.18,
+    baseFov: 65,
+    mountAhead: 0,
+    mountY: 0,
+  },
+  chase_wide: {
+    id: 'chase_wide',
+    label: 'Chase Wide',
+    shortLabel: 'WIDE',
+    description: 'Extra-far panoramic chase cam for maximum road & cop awareness.',
+    isFirstPerson: false,
+    baseDist: 9.85,
+    speedDistAdd: 1.95,
+    baseHeight: 3.38,
+    lookAhead: 28,
+    lookY: 1.24,
+    baseFov: 67,
+    mountAhead: 0,
+    mountY: 0,
+  },
+  chase_close: {
+    id: 'chase_close',
+    label: 'Chase Close',
+    shortLabel: 'CLOSE',
+    description: 'Tighter pursuit chase cam for classic up-close speed.',
+    isFirstPerson: false,
+    baseDist: 6.1,
+    speedDistAdd: 1.15,
+    baseHeight: 2.26,
+    lookAhead: 21,
+    lookY: 1.04,
+    baseFov: 64,
+    mountAhead: 0,
+    mountY: 0,
+  },
+  pov: {
+    id: 'pov',
+    label: 'Driver POV',
+    shortLabel: 'POV',
+    description: 'First-person roofline POV looking straight over your hood.',
+    isFirstPerson: true,
+    baseDist: 0,
+    speedDistAdd: 0,
+    baseHeight: 1.48,
+    lookAhead: 28,
+    lookY: 1.14,
+    baseFov: 74,
+    mountAhead: 0.52,
+    mountY: 1.48,
+  },
+  hood: {
+    id: 'hood',
+    label: 'Hood Cam',
+    shortLabel: 'HOOD',
+    description: 'Low forward hood view with wide apex & nose sightlines.',
+    isFirstPerson: true,
+    baseDist: 0,
+    speedDistAdd: 0,
+    baseHeight: 1.06,
+    lookAhead: 27,
+    lookY: 0.90,
+    baseFov: 71,
+    mountAhead: 1.32,
+    mountY: 1.06,
+  },
+  bumper: {
+    id: 'bumper',
+    label: 'Bumper Cam',
+    shortLabel: 'BUMP',
+    description: 'Asphalt-level nose cam for pure high-speed sensation.',
+    isFirstPerson: true,
+    baseDist: 0,
+    speedDistAdd: 0,
+    baseHeight: 0.58,
+    lookAhead: 26,
+    lookY: 0.64,
+    baseFov: 73,
+    mountAhead: 2.4,
+    mountY: 0.58,
+  },
+};
+
+export function normalizeCameraMode(v: unknown): CameraMode {
+  return typeof v === 'string' && v in CAMERA_MODE_SPECS ? (v as CameraMode) : 'chase_far';
+}
+
+export function getNextCameraMode(current: CameraMode): CameraMode {
+  const idx = CAMERA_MODE_ORDER.indexOf(current);
+  return CAMERA_MODE_ORDER[(idx >= 0 ? idx + 1 : 0) % CAMERA_MODE_ORDER.length];
+}
 
 export function getDefaultControlBindings(aeLookEnabled = false): ControlBindings {
   return {
@@ -157,8 +312,53 @@ export function formatKeyCode(code?: string): string {
   }
 }
 
+export interface AudioSettings {
+  masterVolume: number;
+  musicVolume: number;
+  engineVolume: number;
+  sfxVolume: number;
+  environmentVolume: number;
+  policeVolume: number;
+  masterMuted: boolean;
+  musicMuted: boolean;
+}
+
+export function getDefaultAudioSettings(): AudioSettings {
+  return {
+    masterVolume: 0.85,
+    musicVolume: 0.85,
+    engineVolume: 0.78,
+    sfxVolume: 0.88,
+    environmentVolume: 0.82,
+    policeVolume: 0.85,
+    masterMuted: false,
+    musicMuted: false,
+  };
+}
+
+function clampUnitVolume(v: unknown, fallback: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  return Math.max(0, Math.min(1, v));
+}
+
+export function normalizeAudioSettings(raw?: Partial<AudioSettings> | null): AudioSettings {
+  const def = getDefaultAudioSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  return {
+    masterVolume: clampUnitVolume(raw.masterVolume, def.masterVolume),
+    musicVolume: clampUnitVolume(raw.musicVolume, def.musicVolume),
+    engineVolume: clampUnitVolume(raw.engineVolume, def.engineVolume),
+    sfxVolume: clampUnitVolume(raw.sfxVolume, def.sfxVolume),
+    environmentVolume: clampUnitVolume(raw.environmentVolume, def.environmentVolume),
+    policeVolume: clampUnitVolume(raw.policeVolume, def.policeVolume),
+    masterMuted: typeof raw.masterMuted === 'boolean' ? raw.masterMuted : def.masterMuted,
+    musicMuted: typeof raw.musicMuted === 'boolean' ? raw.musicMuted : def.musicMuted,
+  };
+}
+
 export interface PersistedDriverSettings {
   handlingMode: HandlingMode;
+  difficultyMode: DifficultyOverride;
   assists: AssistSettings;
   tuning: PhysicsTuningParams;
   aiSettings: AiSettings;
@@ -168,8 +368,11 @@ export interface PersistedDriverSettings {
   showGhost: boolean;
   skipCountdownOnRestart: boolean;
   graphicsQuality: GraphicsQuality;
+  fpsMode: FpsMode;
+  cameraMode: CameraMode;
   touchControlsMode: TouchControlsMode;
   controlBindings: ControlBindings;
+  audio: AudioSettings;
 }
 
 const SETTINGS_STORAGE_KEY = 'blacklist_rockport_u1_settings_v1';
@@ -178,6 +381,7 @@ export function getDefaultDriverSettings(aeLookEnabled = false): PersistedDriver
   const preset = HANDLING_PRESETS.balanced;
   return {
     handlingMode: 'balanced',
+    difficultyMode: 'auto',
     assists: { ...preset.defaultAssists },
     tuning: { ...preset.tuning },
     aiSettings: { ...DEFAULT_AI_SETTINGS },
@@ -187,8 +391,11 @@ export function getDefaultDriverSettings(aeLookEnabled = false): PersistedDriver
     showGhost: true,
     skipCountdownOnRestart: false,
     graphicsQuality: 'medium',
+    fpsMode: 60,
+    cameraMode: 'chase_far',
     touchControlsMode: 'auto',
     controlBindings: getDefaultControlBindings(aeLookEnabled),
+    audio: getDefaultAudioSettings(),
   };
 }
 
@@ -200,6 +407,14 @@ export function loadDriverSettings(aeLookEnabled = false): PersistedDriverSettin
     const parsed = JSON.parse(raw) as Partial<PersistedDriverSettings>;
     const mode: HandlingMode =
       parsed.handlingMode && parsed.handlingMode in HANDLING_PRESETS ? parsed.handlingMode : 'balanced';
+    const difficultyMode: DifficultyOverride =
+      parsed.difficultyMode === 'auto' ||
+      parsed.difficultyMode === 'Easy' ||
+      parsed.difficultyMode === 'Medium' ||
+      parsed.difficultyMode === 'Hard' ||
+      parsed.difficultyMode === 'Expert'
+        ? parsed.difficultyMode
+        : 'auto';
     const preset = HANDLING_PRESETS[mode];
     const quality: GraphicsQuality =
       parsed.graphicsQuality && parsed.graphicsQuality in GRAPHICS_QUALITY_PRESETS
@@ -230,6 +445,7 @@ export function loadDriverSettings(aeLookEnabled = false): PersistedDriverSettin
 
     return {
       handlingMode: mode,
+      difficultyMode,
       assists: { ...preset.defaultAssists, ...(parsed.assists ?? {}) },
       tuning: { ...preset.tuning, ...(parsed.tuning ?? {}) },
       aiSettings: { ...DEFAULT_AI_SETTINGS },
@@ -239,8 +455,11 @@ export function loadDriverSettings(aeLookEnabled = false): PersistedDriverSettin
       showGhost: parsed.showGhost ?? true,
       skipCountdownOnRestart: parsed.skipCountdownOnRestart ?? false,
       graphicsQuality: quality,
+      fpsMode: normalizeFpsMode(parsed.fpsMode),
+      cameraMode: normalizeCameraMode(parsed.cameraMode),
       touchControlsMode: touchMode,
       controlBindings: mergedBindings,
+      audio: normalizeAudioSettings(parsed.audio),
     };
   } catch {
     return defaults;

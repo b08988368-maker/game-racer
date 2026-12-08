@@ -164,6 +164,22 @@
   animation: nfsEqBar 0.72s ease-in-out infinite;
 }
 
+@keyframes nfsSpeedPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+.nfs-speed-rays {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  animation: nfsSpeedPulse 0.24s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nfs-anim-slide-up,
   .nfs-anim-slide-down,
@@ -171,7 +187,8 @@
   .nfs-anim-stamp,
   .nfs-letterbox-top,
   .nfs-letterbox-bottom,
-  .nfs-eq-bar {
+  .nfs-eq-bar,
+  .nfs-speed-rays {
     animation: none !important;
   }
 }

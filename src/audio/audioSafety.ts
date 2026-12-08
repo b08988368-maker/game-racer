@@ -15,6 +15,8 @@ export const SFX_COOLDOWN_MS = {
   perfectLaunch: 300,
   comboMilestone: 180,
   gearShift: 120,
+  overtake: 450,
+  sectorSplit: 350,
 } as const;
 
 export function clampAudioValue(

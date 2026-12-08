@@ -111,9 +111,10 @@ service cloud.firestore {
           'ownerId', 'carId', 'engineLevel', 'turboLevel',
           'nitrousLevel', 'tiresLevel', 'paintHex', 'secondaryHex',
           'paintFinish', 'livery', 'bodyKit', 'spoilerStyle',
-          'hoodStyle', 'exhaustStyle', 'rimStyle', 'rimDesign',
-          'caliperHex', 'windowTint', 'headlightTint', 'underglowHex',
-          'stanceHeight', 'camberDeg', 'engineSound', 'updatedAt'
+          'hoodStyle', 'exhaustStyle', 'rimStyle', 'rimHex', 'rimDesign',
+          'caliperHex', 'windowTint', 'windowTintHex', 'headlightTint',
+          'headlightHex', 'underglowHex', 'stanceHeight', 'camberDeg',
+          'engineSound', 'updatedAt'
         ])
         && data.ownerId is string
         && data.ownerId == request.auth.uid
@@ -167,6 +168,11 @@ service cloud.firestore {
         ))
         && data.rimStyle is string
         && data.rimStyle in ['chrome', 'black', 'gold', 'bronze', 'gunmetal', 'white']
+        && (!('rimHex' in data) || (
+          data.rimHex is string
+          && data.rimHex.size() == 7
+          && data.rimHex.matches('^#[0-9a-fA-F]{6}$')
+        ))
         && (!('rimDesign' in data) || (
           data.rimDesign is string
           && data.rimDesign in ['five_spoke', 'y_split', 'turbofan', 'deep_dish']
@@ -180,9 +186,19 @@ service cloud.firestore {
           data.windowTint is string
           && data.windowTint in ['light', 'dark', 'limo', 'amber_mirror']
         ))
+        && (!('windowTintHex' in data) || (
+          data.windowTintHex is string
+          && data.windowTintHex.size() == 7
+          && data.windowTintHex.matches('^#[0-9a-fA-F]{6}$')
+        ))
         && (!('headlightTint' in data) || (
           data.headlightTint is string
           && data.headlightTint in ['xenon', 'ice_blue', 'yellow_gt', 'crimson']
+        ))
+        && (!('headlightHex' in data) || (
+          data.headlightHex is string
+          && data.headlightHex.size() == 7
+          && data.headlightHex.matches('^#[0-9a-fA-F]{6}$')
         ))
         && (!('underglowHex' in data) || (
           data.underglowHex is string
@@ -282,9 +298,9 @@ service cloud.firestore {
             'engineLevel', 'turboLevel', 'nitrousLevel', 'tiresLevel',
             'paintHex', 'secondaryHex', 'paintFinish', 'livery',
             'bodyKit', 'spoilerStyle', 'hoodStyle', 'exhaustStyle',
-            'rimStyle', 'rimDesign', 'caliperHex', 'windowTint',
-            'headlightTint', 'underglowHex', 'stanceHeight', 'camberDeg',
-            'engineSound', 'updatedAt'
+            'rimStyle', 'rimHex', 'rimDesign', 'caliperHex', 'windowTint',
+            'windowTintHex', 'headlightTint', 'headlightHex', 'underglowHex',
+            'stanceHeight', 'camberDeg', 'engineSound', 'updatedAt'
           ]);
         allow delete: if false;
       }

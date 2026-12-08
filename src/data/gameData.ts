@@ -917,7 +917,7 @@ export const TRACKS: TrackMetadata[] = [
     district: 'Interstate 99',
     difficulty: 'Medium',
     styleTag: 'High Speed · Braided Flyover',
-    musicTrackName: 'Highway 99 Cowbell Hype',
+    musicTrackName: 'Highway 99 Nightdrive',
     lengthLabel: '7.8 km',
     defaultLaps: 3,
     defaultEnv: 'golden_dusk',
@@ -969,7 +969,7 @@ export const TRACKS: TrackMetadata[] = [
     district: 'Northern Coastline & Villas',
     difficulty: 'Hard',
     styleTag: 'High Speed · Dual Sea Decks',
-    musicTrackName: 'Midnight Cowbell Overdrive',
+    musicTrackName: 'Midnight Tunnel Overdrive',
     lengthLabel: '8.4 km',
     defaultLaps: 3,
     defaultEnv: 'overcast_rain',
@@ -3152,6 +3152,36 @@ export const CAMBER_OPTIONS: { value: number; label: string }[] = [
 
 export const UPGRADE_COST = [0, 6000, 14000, 28000, 52000];
 
+const TIER_UPGRADE_COSTS: Record<number, readonly number[]> = {
+  1: [0, 3500, 8500, 17500, 32000],
+  2: [0, 5500, 13000, 26000, 48000],
+  3: [0, 8500, 19500, 38000, 68000],
+  4: [0, 12500, 28500, 55000, 96000],
+  5: [0, 17500, 39000, 74000, 132000],
+};
+
+/**
+ * Computes upgrade part cost scaled fairly to car tier, dealership value, and boss rank
+ * so starter cars are affordable to tune while $165k-$240k exotics and top boss cars demand real stakes.
+ */
+export function getPartUpgradeCost(carSpecOrId: CarSpec | string, currentLevel: number): number {
+  if (currentLevel >= MAX_UPGRADE_LEVEL || currentLevel < 1) return 0;
+  const spec =
+    typeof carSpecOrId === 'string'
+      ? CARS.find((c) => c.id === carSpecOrId) ?? CARS[0]
+      : carSpecOrId;
+  const tier = Math.max(1, Math.min(5, Math.round(spec.tier || 1)));
+  const baseTable = TIER_UPGRADE_COSTS[tier] ?? UPGRADE_COST;
+  const baseCost = baseTable[currentLevel] ?? UPGRADE_COST[currentLevel] ?? 52000;
+
+  // Modest value scale within each tier ($0 Cobalt vs $18k GTI, $165k Gallardo vs $240k Carrera GT-X)
+  const effectiveValue = spec.bossOnly
+    ? 25000 + Math.max(0, 16 - (spec.bossRank ?? 15)) * 15000
+    : spec.price;
+  const priceScale = 0.92 + Math.min(0.28, effectiveValue / 850000);
+  return Math.round((baseCost * priceScale) / 500) * 500;
+}
+
 export function getDefaultCarConfig(carId: string, ownerId = 'guest'): GarageCarConfig {
   const spec = CARS.find((c) => c.id === carId) ?? CARS[0];
   const defaultBodyKit: BodyKitStyle =
@@ -3224,6 +3254,10 @@ export function normalizeCarConfig(
       ? raw.exhaustStyle
       : def.exhaustStyle,
     rimStyle: RIM_OPTIONS.some((o) => o.id === raw.rimStyle) ? raw.rimStyle! : def.rimStyle,
+    rimHex:
+      typeof raw.rimHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.rimHex)
+        ? raw.rimHex
+        : undefined,
     rimDesign: RIM_DESIGN_OPTIONS.some((o) => o.id === raw.rimDesign)
       ? raw.rimDesign
       : def.rimDesign,
@@ -3231,9 +3265,17 @@ export function normalizeCarConfig(
     windowTint: WINDOW_TINT_OPTIONS.some((o) => o.id === raw.windowTint)
       ? raw.windowTint
       : def.windowTint,
+    windowTintHex:
+      typeof raw.windowTintHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.windowTintHex)
+        ? raw.windowTintHex
+        : undefined,
     headlightTint: HEADLIGHT_TINT_OPTIONS.some((o) => o.id === raw.headlightTint)
       ? raw.headlightTint
       : def.headlightTint,
+    headlightHex:
+      typeof raw.headlightHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.headlightHex)
+        ? raw.headlightHex
+        : undefined,
     underglowHex:
       raw.underglowHex === 'none'
         ? 'none'

@@ -8,12 +8,16 @@ import {
   Ghost,
   Keyboard,
   Monitor,
+  Music,
+  Play,
   RotateCcw,
   Shield,
   Sliders,
   Smartphone,
   Sun,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
@@ -23,10 +27,15 @@ import {
   HandlingMode,
 } from '../config/physicsConfig';
 import {
+  AudioSettings,
+  CAMERA_MODE_ORDER,
+  CAMERA_MODE_SPECS,
   CONTROL_ACTION_LABELS,
   ControlAction,
   ControlBindings,
   formatKeyCode,
+  FPS_MODE_SPECS,
+  FpsMode,
   GRAPHICS_QUALITY_PRESETS,
   GraphicsQuality,
   TouchControlsMode,
@@ -41,11 +50,14 @@ import {
   loadOfflineTrackRecords,
   TrackBestRecord,
 } from '../three/ghostAndRewind';
-import { AssistSettings } from '../types/game';
+import { AssistSettings, CameraMode, DifficultyOverride } from '../types/game';
 
 interface Props {
   graphicsQuality: GraphicsQuality;
+  fpsMode: FpsMode;
+  cameraMode: CameraMode;
   touchControlsMode: TouchControlsMode;
+  difficultyMode: DifficultyOverride;
   handlingMode: HandlingMode;
   assists: AssistSettings;
   controlBindings: ControlBindings;
@@ -55,10 +67,14 @@ interface Props {
   dynamicDayNight: boolean;
   policeEnabled: boolean;
   aeLookEnabled: boolean;
+  audioSettings: AudioSettings;
   gamepadConnected: boolean;
   gamepadId: string | null;
   onChangeGraphicsQuality: (q: GraphicsQuality) => void;
+  onChangeFpsMode: (fps: FpsMode) => void;
+  onChangeCameraMode: (mode: CameraMode) => void;
   onChangeTouchControlsMode: (m: TouchControlsMode) => void;
+  onChangeDifficultyMode: (d: DifficultyOverride) => void;
   onSelectHandlingMode: (m: HandlingMode) => void;
   onToggleAssist: (k: keyof AssistSettings) => void;
   onUpdateBinding: (action: ControlAction, slot: 'primary' | 'secondary', code: string | undefined) => void;
@@ -69,15 +85,20 @@ interface Props {
   onToggleDynamicDayNight: () => void;
   onTogglePoliceEnabled: () => void;
   onToggleAeLook: () => void;
+  onUpdateAudioSettings: (patch: Partial<AudioSettings>) => void;
+  onResetAudioSettings: () => void;
   onCapturingChange?: (capturing: boolean) => void;
   onClose: () => void;
 }
 
-type SettingsTab = 'display' | 'records' | 'controls';
+type SettingsTab = 'display' | 'audio' | 'records' | 'controls';
 
 export const SettingsModal: React.FC<Props> = ({
   graphicsQuality,
+  fpsMode,
+  cameraMode,
   touchControlsMode,
+  difficultyMode,
   handlingMode,
   assists,
   controlBindings,
@@ -87,10 +108,14 @@ export const SettingsModal: React.FC<Props> = ({
   dynamicDayNight,
   policeEnabled,
   aeLookEnabled,
+  audioSettings,
   gamepadConnected,
   gamepadId,
   onChangeGraphicsQuality,
+  onChangeFpsMode,
+  onChangeCameraMode,
   onChangeTouchControlsMode,
+  onChangeDifficultyMode,
   onSelectHandlingMode,
   onToggleAssist,
   onUpdateBinding,
@@ -101,6 +126,8 @@ export const SettingsModal: React.FC<Props> = ({
   onToggleDynamicDayNight,
   onTogglePoliceEnabled,
   onToggleAeLook,
+  onUpdateAudioSettings,
+  onResetAudioSettings,
   onCapturingChange,
   onClose,
 }) => {
@@ -183,7 +210,7 @@ export const SettingsModal: React.FC<Props> = ({
                 Driver &amp; System Settings
               </h2>
               <p className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
-                Saved offline automatically · Handling, Rewind, Ghosts &amp; Controls
+                Saved offline automatically · Handling, Audio Mix, Ghosts &amp; Controls
               </p>
             </div>
           </div>
@@ -208,7 +235,7 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               setTab('display');
             }}
-            className={`px-3.5 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors ${
+            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'display'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
@@ -221,16 +248,31 @@ export const SettingsModal: React.FC<Props> = ({
             type="button"
             onClick={() => {
               soundEngine.triggerUiClick();
+              setTab('audio');
+            }}
+            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              tab === 'audio'
+                ? 'bg-amber-400 text-black border-amber-300'
+                : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
+            }`}
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Audio &amp; Mix</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.triggerUiClick();
               setTab('records');
             }}
-            className={`px-3.5 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors ${
+            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'records'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
             }`}
           >
             <Ghost className="w-3.5 h-3.5" />
-            <span>Ghosts, Rewind &amp; Records</span>
+            <span>Ghosts &amp; Records</span>
           </button>
           <button
             type="button"
@@ -238,14 +280,14 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               setTab('controls');
             }}
-            className={`px-3.5 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors ${
+            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'controls'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
             }`}
           >
             <Keyboard className="w-3.5 h-3.5" />
-            <span>Keybindings &amp; Gamepad</span>
+            <span>Controls &amp; Pad</span>
           </button>
         </div>
 
@@ -291,6 +333,101 @@ export const SettingsModal: React.FC<Props> = ({
                 </div>
               </section>
 
+              {/* Frame Rate Mode (30 FPS / 60 FPS) */}
+              <section className="space-y-2 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
+                    Frame Rate Mode (30 / 60 FPS)
+                  </div>
+                  <span className="text-[10px] font-mono-tabular text-slate-400">
+                    120Hz Physics Always Active
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {([30, 60] as FpsMode[]).map((modeVal) => {
+                    const spec = FPS_MODE_SPECS[modeVal];
+                    const active = fpsMode === modeVal;
+                    return (
+                      <button
+                        key={modeVal}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.triggerUiClick();
+                          onChangeFpsMode(modeVal);
+                        }}
+                        className={`text-left p-3 nfs-chamfer-sm border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-cyan-500/18 border-cyan-400 text-white'
+                            : 'bg-[#0C0F16] border-white/12 text-slate-300 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-display uppercase font-bold text-sm">{spec.label}</span>
+                            <span className="text-[9px] font-mono-tabular uppercase px-1.5 py-0.5 bg-white/8 text-cyan-200 border border-white/12">
+                              {spec.badge}
+                            </span>
+                          </div>
+                          {active && (
+                            <span className="text-[10px] font-mono-tabular uppercase font-bold text-cyan-300">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-1 leading-snug">{spec.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Camera View / POV */}
+              <section className="space-y-2 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-display uppercase tracking-wider font-bold text-amber-400">
+                    Camera View / POV
+                  </div>
+                  <span className="text-[10px] font-mono-tabular text-slate-400">
+                    Cycle in-race with [{formatKeyCode(controlBindings.cycleCamera.primary)}]
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {CAMERA_MODE_ORDER.map((modeId) => {
+                    const spec = CAMERA_MODE_SPECS[modeId];
+                    const active = cameraMode === modeId;
+                    return (
+                      <button
+                        key={modeId}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.triggerUiClick();
+                          onChangeCameraMode(modeId);
+                        }}
+                        className={`text-left p-2.5 nfs-chamfer-sm border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-400/18 border-amber-400 text-white'
+                            : 'bg-[#0C0F16] border-white/12 text-slate-300 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display uppercase font-bold text-xs">{spec.label}</span>
+                          <span
+                            className={`text-[9px] font-mono-tabular uppercase px-1.5 py-0.5 border ${
+                              active
+                                ? 'bg-amber-400 text-black border-amber-300 font-bold'
+                                : 'bg-white/6 text-slate-400 border-white/12'
+                            }`}
+                          >
+                            {spec.shortLabel}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 mt-1 leading-tight">{spec.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
               {/* Touch Controls */}
               <section className="space-y-2 pt-3 border-t border-white/10">
                 <div className="flex items-center gap-2 text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
@@ -317,6 +454,52 @@ export const SettingsModal: React.FC<Props> = ({
                         className={`text-left p-2.5 nfs-chamfer-sm border transition-colors cursor-pointer ${
                           active
                             ? 'bg-cyan-500/18 border-cyan-400 text-white'
+                            : 'bg-[#0C0F16] border-white/12 text-slate-300 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="font-display uppercase font-bold text-xs">{opt.label}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Race Difficulty Override */}
+              <section className="space-y-2.5 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between text-xs font-display uppercase tracking-wider font-bold text-orange-400">
+                  <span>Race Difficulty Override</span>
+                  <span className="text-[10px] font-mono-tabular text-slate-400 font-normal">
+                    Controls AI pace, oncoming lanes, wall/damage drag &amp; rewinds
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'auto', label: 'Auto (Track)', desc: 'Follows event or Blacklist tier', tone: 'amber' },
+                      { id: 'Medium', label: 'Medium', desc: 'Balanced pack · 3 rewinds', tone: 'amber' },
+                      { id: 'Hard', label: 'Hard (+25%)', desc: '1 rewind · wall drag · oncoming', tone: 'orange' },
+                      { id: 'Expert', label: 'Expert (+50%)', desc: '0 rewinds · totaled wreck · ruthless AI', tone: 'red' },
+                    ] as { id: DifficultyOverride; label: string; desc: string; tone: string }[]
+                  ).map((opt) => {
+                    const active = difficultyMode === opt.id;
+                    const activeCls =
+                      opt.tone === 'red'
+                        ? 'bg-red-500/22 border-red-500 text-white'
+                        : opt.tone === 'orange'
+                          ? 'bg-orange-500/22 border-orange-400 text-white'
+                          : 'bg-amber-400/20 border-amber-400 text-white';
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.triggerUiClick();
+                          onChangeDifficultyMode(opt.id);
+                        }}
+                        className={`text-left p-2.5 nfs-chamfer-sm border transition-colors cursor-pointer ${
+                          active
+                            ? activeCls
                             : 'bg-[#0C0F16] border-white/12 text-slate-300 hover:border-white/30'
                         }`}
                       >
@@ -476,6 +659,202 @@ export const SettingsModal: React.FC<Props> = ({
                       {policeEnabled ? 'ON' : 'OFF'}
                     </span>
                   </button>
+                </div>
+              </section>
+            </>
+          ) : tab === 'audio' ? (
+            <>
+              {/* Master & Music Quick Mute */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-display uppercase tracking-wider font-bold text-amber-400">
+                    <Volume2 className="w-4 h-4" />
+                    <span>Master Switches</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.triggerUiClick();
+                      onResetAudioSettings();
+                    }}
+                    className="px-3 py-1 nfs-chamfer-sm bg-[#161B26] hover:bg-[#1F2636] border border-white/20 text-[11px] font-display uppercase tracking-wider font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Audio Mix</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.init();
+                      onUpdateAudioSettings({ masterMuted: !audioSettings.masterMuted });
+                    }}
+                    className="text-left px-3.5 py-2.5 nfs-chamfer-sm bg-[#0C0F16] hover:bg-[#131823] border border-white/14 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {audioSettings.masterMuted ? (
+                        <VolumeX className="w-4 h-4 text-red-400 shrink-0" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">Master Game Audio</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          Mute or unmute all sound channels
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 text-[10px] font-mono-tabular font-bold uppercase nfs-chamfer-sm border whitespace-nowrap ${
+                        !audioSettings.masterMuted
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                          : 'bg-red-500/20 border-red-400/60 text-red-300'
+                      }`}
+                    >
+                      {audioSettings.masterMuted ? 'MUTED' : 'ACTIVE'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.init();
+                      soundEngine.triggerUiClick();
+                      onUpdateAudioSettings({ musicMuted: !audioSettings.musicMuted });
+                    }}
+                    className="text-left px-3.5 py-2.5 nfs-chamfer-sm bg-[#0C0F16] hover:bg-[#131823] border border-white/14 flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Music
+                        className={`w-4 h-4 shrink-0 ${
+                          audioSettings.musicMuted ? 'text-slate-400' : 'text-cyan-300'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">EA Trax Soundtrack</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">
+                          Nightdrive &amp; Drift Phonk music channel
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 text-[10px] font-mono-tabular font-bold uppercase nfs-chamfer-sm border whitespace-nowrap ${
+                        !audioSettings.musicMuted
+                          ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                          : 'bg-white/8 border-white/20 text-slate-400'
+                      }`}
+                    >
+                      {audioSettings.musicMuted ? 'MUTED' : 'PLAYING'}
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              {/* Channel Volume Mixers */}
+              <section className="space-y-2.5 pt-3 border-t border-white/10">
+                <div className="text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
+                  Channel Volume Sliders
+                </div>
+                <div className="space-y-2.5">
+                  {(
+                    [
+                      {
+                        key: 'masterVolume',
+                        label: 'Master Output Volume',
+                        desc: 'Overall loudness across every engine, music & SFX channel',
+                        accentClass: 'accent-amber-400',
+                        badgeClass: 'text-amber-300',
+                      },
+                      {
+                        key: 'musicVolume',
+                        label: 'EA Trax Music Volume',
+                        desc: 'Garage & race Nightdrive / Drift Phonk soundtrack level',
+                        accentClass: 'accent-cyan-400',
+                        badgeClass: 'text-cyan-300',
+                      },
+                      {
+                        key: 'engineVolume',
+                        label: 'Engine, Turbo & Exhaust',
+                        desc: 'Combustion revs, straight-cut gear whine, blowoff & anti-lag pops',
+                        accentClass: 'accent-orange-400',
+                        badgeClass: 'text-orange-300',
+                        testCategory: 'engine' as const,
+                      },
+                      {
+                        key: 'sfxVolume',
+                        label: 'Race SFX, NOS & Impacts',
+                        desc: 'Countdown ticks, nitrous blast, collisions & menu feedback',
+                        accentClass: 'accent-emerald-400',
+                        badgeClass: 'text-emerald-300',
+                        testCategory: 'sfx' as const,
+                      },
+                      {
+                        key: 'environmentVolume',
+                        label: 'Tires, Curbs & Wind Rush',
+                        desc: 'Tire drift squeal, shoulder rumble strips, barrier scrape & air rush',
+                        accentClass: 'accent-sky-400',
+                        badgeClass: 'text-sky-300',
+                        testCategory: 'environment' as const,
+                      },
+                      {
+                        key: 'policeVolume',
+                        label: 'Police Sirens & Radio',
+                        desc: 'RPD cruiser sirens and heat dispatch radio squelch',
+                        accentClass: 'accent-rose-400',
+                        badgeClass: 'text-rose-300',
+                        testCategory: 'police' as const,
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const pct = Math.round((audioSettings[row.key] ?? 0) * 100);
+                    return (
+                      <div
+                        key={row.key}
+                        className="p-3 nfs-chamfer-sm bg-[#0C0F16] border border-white/12 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white">{row.label}</div>
+                            <div className="text-[10px] text-slate-400 leading-tight">{row.desc}</div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {'testCategory' in row && row.testCategory && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEngine.playTestCue(row.testCategory);
+                                }}
+                                className="px-2 py-1 nfs-chamfer-sm bg-[#161C28] hover:bg-white/14 border border-white/18 text-[10px] font-display uppercase tracking-wider font-bold text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span>Test</span>
+                              </button>
+                            )}
+                            <span
+                              className={`w-11 text-right font-mono-tabular text-xs font-bold ${row.badgeClass}`}
+                            >
+                              {pct}%
+                            </span>
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={pct}
+                          aria-label={row.label}
+                          onChange={(e) => {
+                            soundEngine.init();
+                            const nextVal = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+                            onUpdateAudioSettings({ [row.key]: nextVal });
+                          }}
+                          className={`w-full h-1.5 bg-[#1B2230] rounded-sm cursor-pointer ${row.accentClass}`}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             </>

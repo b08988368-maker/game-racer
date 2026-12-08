@@ -15,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { CAMERA_MODE_ORDER, CAMERA_MODE_SPECS, FpsMode } from '../config/settingsConfig';
 import {
   BLACKLIST_RIVALS,
   ENVIRONMENTS,
@@ -25,7 +26,7 @@ import {
   TOTAL_BLACKLIST_RANKS,
   TRACKS,
 } from '../data/gameData';
-import { CareerProfile, GarageCarConfig, RaceResult } from '../types/game';
+import { CameraMode, CareerProfile, GarageCarConfig, RaceResult } from '../types/game';
 
 interface PostRaceProps {
   result: RaceResult;
@@ -229,6 +230,30 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
             <MetricBox label="Cops KO · Heat" value={`${result.copsTakedowns} · H${result.highestHeat}`} />
           </div>
 
+          {!result.busted &&
+            ((result.difficultyBonusCash ?? 0) > 0 ||
+              (result.heatBonusCash ?? 0) > 0 ||
+              (result.prestigeBonusCash ?? 0) > 0) && (
+              <div className="bg-[#0B0D13] border border-white/10 nfs-chamfer-sm px-3.5 py-2 text-[11px] font-mono-tabular text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-slate-400 font-display uppercase tracking-wider font-semibold">Payout Multipliers:</span>
+                {(result.difficultyBonusCash ?? 0) > 0 && (
+                  <span className="text-amber-300">
+                    {result.difficultyUsed ?? 'Hard'} +{formatCurrency(result.difficultyBonusCash ?? 0)}
+                  </span>
+                )}
+                {(result.prestigeBonusCash ?? 0) > 0 && (
+                  <span className="text-cyan-300">
+                    Tier Bonus +{formatCurrency(result.prestigeBonusCash ?? 0)}
+                  </span>
+                )}
+                {(result.heatBonusCash ?? 0) > 0 && (
+                  <span className="text-emerald-300">
+                    Pursuit Hazard +{formatCurrency(result.heatBonusCash ?? 0)}
+                  </span>
+                )}
+              </div>
+            )}
+
           {/* Next Blacklist Boss Unlock Progress */}
           {nextRival ? (
             <div className="bg-[#0B0D13] border border-white/12 border-l-4 border-l-amber-400 nfs-chamfer-sm px-3.5 py-2.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '210ms' }}>
@@ -353,13 +378,29 @@ function MetricBox({
 
 export const PauseModal: React.FC<{
   aeLookEnabled: boolean;
+  fpsMode?: FpsMode;
+  cameraMode?: CameraMode;
+  onChangeFpsMode?: (fps: FpsMode) => void;
+  onChangeCameraMode?: (mode: CameraMode) => void;
   onToggleAeLook: () => void;
   onOpenTuning?: () => void;
   onOpenSettings?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onQuit: () => void;
-}> = ({ aeLookEnabled, onToggleAeLook, onOpenTuning, onOpenSettings, onResume, onRestart, onQuit }) => {
+}> = ({
+  aeLookEnabled,
+  fpsMode = 60,
+  cameraMode = 'chase_far',
+  onChangeFpsMode,
+  onChangeCameraMode,
+  onToggleAeLook,
+  onOpenTuning,
+  onOpenSettings,
+  onResume,
+  onRestart,
+  onQuit,
+}) => {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/82 p-4">
       <div className="w-full max-w-sm nfs-chamfer nfs-carbon-bg border border-white/18 border-l-4 border-l-amber-400 overflow-hidden shadow-2xl">
@@ -405,6 +446,60 @@ export const PauseModal: React.FC<{
                     <span>Settings</span>
                   </button>
                 )}
+              </div>
+            )}
+            {onChangeCameraMode && (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400">
+                  Camera POV
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CAMERA_MODE_ORDER.map((modeId) => {
+                    const spec = CAMERA_MODE_SPECS[modeId];
+                    const active = cameraMode === modeId;
+                    return (
+                      <button
+                        key={modeId}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.triggerUiClick();
+                          onChangeCameraMode(modeId);
+                        }}
+                        className={`py-1.5 px-2 nfs-chamfer-sm border font-mono-tabular uppercase tracking-wider font-bold text-[11px] transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-400 border-amber-300 text-black'
+                            : 'bg-[#151923] hover:bg-[#1E2433] border-white/18 text-slate-300'
+                        }`}
+                      >
+                        {spec.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {onChangeFpsMode && (
+              <div className="grid grid-cols-2 gap-2">
+                {([30, 60] as FpsMode[]).map((modeVal) => {
+                  const active = fpsMode === modeVal;
+                  return (
+                    <button
+                      key={modeVal}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.triggerUiClick();
+                        onChangeFpsMode(modeVal);
+                      }}
+                      className={`py-2 px-3 nfs-chamfer-sm border font-mono-tabular uppercase tracking-wider font-bold text-xs transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-[#151923] hover:bg-[#1E2433] border-white/18 text-slate-300'
+                      }`}
+                    >
+                      {modeVal} FPS {active ? '· ON' : ''}
+                    </button>
+                  );
+                })}
               </div>
             )}
             <button

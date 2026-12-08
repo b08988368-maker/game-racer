@@ -44,16 +44,16 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
 
   if (outcome === 'win') {
     if (t < 1.05) {
-      // Beat 1: Low-angle front-quarter finish-line NOS hero blast
+      // Beat 1: Smooth continuous transition into front-quarter finish-line NOS hero blast
       const e = smoothstep(t / 1.05);
       return {
         beat: 1,
         slowScale: lerp(0.62, 0.42, e),
-        orbitAngleOffset: lerp(2.45, 3.05, e),
-        camDist: lerp(4.85, 5.55, e),
-        camHeight: lerp(0.95, 1.25, e),
-        camFov: lerp(70, 56, e),
-        camRoll: lerp(-0.025, 0, e),
+        orbitAngleOffset: lerp(1.65, 3.05, e),
+        camDist: lerp(4.75, 5.45, e),
+        camHeight: lerp(1.25, 1.32, e),
+        camFov: lerp(66, 54, e),
+        camRoll: lerp(-0.018, 0, e),
         lookAheadBias: lerp(0.85, 0.25, e),
         lookYOffset: 0.72,
         nosBurst: true,
@@ -65,7 +65,7 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
         spinRate: 0,
         targetSpeedFactor: 0.78,
         rotorGlow: 0.15,
-        cameraCutSnap: t < 0.06,
+        cameraCutSnap: false,
       };
     }
 
@@ -123,16 +123,16 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
 
   if (outcome === 'busted') {
     if (t < 1.2) {
-      // Beat 1: High chopper drop into tense curb-level Dutch-angle lockdown
+      // Beat 1: Smooth drop into tense curb-level Dutch-angle lockdown
       const e = smoothstep(t / 1.2);
       return {
         beat: 1,
         slowScale: lerp(0.22, 0.12, e),
-        orbitAngleOffset: lerp(-0.32, 0.72, e),
-        camDist: lerp(9.2, 5.55, e),
-        camHeight: lerp(5.8, 1.72, e),
-        camFov: lerp(62, 47, e),
-        camRoll: lerp(-0.088, 0.055, e),
+        orbitAngleOffset: lerp(-0.22, 0.72, e),
+        camDist: lerp(6.8, 5.45, e),
+        camHeight: lerp(4.2, 1.72, e),
+        camFov: lerp(60, 47, e),
+        camRoll: lerp(-0.06, 0.055, e),
         lookAheadBias: 0,
         lookYOffset: 0.74,
         nosBurst: false,
@@ -144,7 +144,7 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
         spinRate: 0,
         targetSpeedFactor: 0,
         rotorGlow: 0.88,
-        cameraCutSnap: t < 0.06,
+        cameraCutSnap: false,
       };
     }
 
@@ -173,17 +173,17 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
     };
   }
 
-  // outcome === 'loss': Beat 1 low rival flyby tracking -> Beat 2 smooth pullback crane orbit
+  // outcome === 'loss': Beat 1 smooth rival flyby tracking -> Beat 2 smooth pullback crane orbit
   if (t < 1.35) {
     const e = smoothstep(t / 1.35);
     return {
       beat: 1,
       slowScale: lerp(0.45, 0.32, e),
-      orbitAngleOffset: lerp(2.55, 1.25, e),
-      camDist: lerp(4.85, 6.05, e),
-      camHeight: lerp(1.08, 1.78, e),
+      orbitAngleOffset: lerp(1.75, 1.15, e),
+      camDist: lerp(4.75, 5.65, e),
+      camHeight: lerp(1.35, 1.78, e),
       camFov: lerp(58, 49, e),
-      camRoll: lerp(0.024, 0, e),
+      camRoll: lerp(0.018, 0, e),
       lookAheadBias: 0.45,
       lookYOffset: 0.76,
       nosBurst: false,
@@ -195,7 +195,7 @@ export function computeOutroDirective(outcome: OutroOutcome, elapsedSec: number)
       spinRate: 0,
       targetSpeedFactor: 0.55,
       rotorGlow: 0.92,
-      cameraCutSnap: t < 0.06,
+      cameraCutSnap: false,
     };
   }
 

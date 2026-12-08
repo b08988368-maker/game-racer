@@ -442,6 +442,587 @@ function buildWheelGroup(
   return { pivot, spinner };
 }
 
+type GrilleVariant =
+  | 'standard'
+  | 'twin_kidney'
+  | 'crosshair_viper'
+  | 'pony_slats'
+  | 'gti_red_bar'
+  | 'wide_fmic'
+  | 'beak_v8'
+  | 'wedge_split'
+  | 'spindle_evo';
+
+type HeadlightVariant =
+  | 'dual_projector'
+  | 'sleepy_slit'
+  | 'angel_halo'
+  | 'quad_rally'
+  | 'viper_fang'
+  | 'stacked_blade'
+  | 'y_exotic'
+  | 'oval_porsche';
+
+type TaillightVariant =
+  | 'blade_bar'
+  | 'quad_afterburner'
+  | 'tri_bar_pony'
+  | 'viper_full_strip'
+  | 'rx7_oval_bar'
+  | 'y_exotic_tail'
+  | 'hatch_c_lamp'
+  | 'dtm_l_hook';
+
+type SilhouetteVariant =
+  | 'standard'
+  | 'hot_hatch'
+  | 'fastback_coupe'
+  | 'dtm_box_flare'
+  | 'rally_sedan'
+  | 'viper_roadster'
+  | 'wedge_exotic'
+  | 'speedster_targa'
+  | 'c6r_gt1';
+
+interface CarDesignProfile {
+  silhouette: SilhouetteVariant;
+  grille: GrilleVariant;
+  headlights: HeadlightVariant;
+  taillights: TaillightVariant;
+  noseLenScale: number;
+  noseHeightScale: number;
+  noseRake: number;
+  tailLenScale: number;
+  tailHScale: number;
+  cabWScale: number;
+  cabStartBias: number;
+  cabEndBias: number;
+  hoopWing?: boolean;
+  doubleBubbleRoof?: boolean;
+  targaRollHoops?: boolean;
+  dtmBoxFenders?: boolean;
+  rearWindowLouvers?: boolean;
+  sideIntakePods?: boolean;
+  sideExitPipes?: boolean;
+  hoodNacaScoops?: boolean;
+}
+
+const CAR_DESIGN_PROFILES: Record<string, CarDesignProfile> = {
+  cobalt_gt: {
+    silhouette: 'standard',
+    grille: 'standard',
+    headlights: 'dual_projector',
+    taillights: 'blade_bar',
+    noseLenScale: 0.96,
+    noseHeightScale: 1.0,
+    noseRake: -0.04,
+    tailLenScale: 0.92,
+    tailHScale: 1.0,
+    cabWScale: 1.0,
+    cabStartBias: -0.28,
+    cabEndBias: 0.56,
+  },
+  golf_gti: {
+    silhouette: 'hot_hatch',
+    grille: 'gti_red_bar',
+    headlights: 'stacked_blade',
+    taillights: 'hatch_c_lamp',
+    noseLenScale: 0.88,
+    noseHeightScale: 1.04,
+    noseRake: -0.05,
+    tailLenScale: 0.62,
+    tailHScale: 1.06,
+    cabWScale: 1.04,
+    cabStartBias: -0.34,
+    cabEndBias: 0.86,
+  },
+  boss_10_gti: {
+    silhouette: 'hot_hatch',
+    grille: 'gti_red_bar',
+    headlights: 'stacked_blade',
+    taillights: 'hatch_c_lamp',
+    noseLenScale: 0.88,
+    noseHeightScale: 1.04,
+    noseRake: -0.05,
+    tailLenScale: 0.62,
+    tailHScale: 1.06,
+    cabWScale: 1.04,
+    cabStartBias: -0.34,
+    cabEndBias: 0.86,
+    dtmBoxFenders: true,
+  },
+  silvia_s15: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'stacked_blade',
+    taillights: 'blade_bar',
+    noseLenScale: 1.06,
+    noseHeightScale: 0.88,
+    noseRake: -0.07,
+    tailLenScale: 0.98,
+    tailHScale: 0.98,
+    cabWScale: 0.97,
+    cabStartBias: -0.22,
+    cabEndBias: 0.58,
+  },
+  rx7_fd3s: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'sleepy_slit',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.08,
+    noseHeightScale: 0.80,
+    noseRake: -0.09,
+    tailLenScale: 0.86,
+    tailHScale: 0.95,
+    cabWScale: 0.94,
+    cabStartBias: -0.24,
+    cabEndBias: 0.66,
+    doubleBubbleRoof: true,
+  },
+  boss_7_izzy: {
+    silhouette: 'fastback_coupe',
+    grille: 'spindle_evo',
+    headlights: 'sleepy_slit',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.04,
+    noseHeightScale: 0.88,
+    noseRake: -0.07,
+    tailLenScale: 0.92,
+    tailHScale: 1.0,
+    cabWScale: 0.98,
+    cabStartBias: -0.26,
+    cabEndBias: 0.62,
+    dtmBoxFenders: true,
+  },
+  suprafd_mk4: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'dual_projector',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.14,
+    noseHeightScale: 0.90,
+    noseRake: -0.06,
+    tailLenScale: 0.94,
+    tailHScale: 1.02,
+    cabWScale: 0.96,
+    cabStartBias: -0.18,
+    cabEndBias: 0.64,
+    hoopWing: true,
+    hoodNacaScoops: true,
+  },
+  boss_8_vic: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'dual_projector',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.14,
+    noseHeightScale: 0.90,
+    noseRake: -0.06,
+    tailLenScale: 0.94,
+    tailHScale: 1.02,
+    cabWScale: 0.96,
+    cabStartBias: -0.18,
+    cabEndBias: 0.64,
+    hoopWing: true,
+    hoodNacaScoops: true,
+  },
+  m4_gts: {
+    silhouette: 'dtm_box_flare',
+    grille: 'twin_kidney',
+    headlights: 'angel_halo',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 1.08,
+    noseHeightScale: 0.94,
+    noseRake: -0.05,
+    tailLenScale: 0.98,
+    tailHScale: 1.01,
+    cabWScale: 1.0,
+    cabStartBias: -0.24,
+    cabEndBias: 0.56,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  m3_gtr: {
+    silhouette: 'dtm_box_flare',
+    grille: 'twin_kidney',
+    headlights: 'angel_halo',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 1.08,
+    noseHeightScale: 0.95,
+    noseRake: -0.05,
+    tailLenScale: 0.98,
+    tailHScale: 1.03,
+    cabWScale: 1.0,
+    cabStartBias: -0.24,
+    cabEndBias: 0.58,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  apex_evo: {
+    silhouette: 'rally_sedan',
+    grille: 'spindle_evo',
+    headlights: 'quad_rally',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 0.98,
+    noseHeightScale: 1.0,
+    noseRake: -0.03,
+    tailLenScale: 0.94,
+    tailHScale: 1.04,
+    cabWScale: 1.03,
+    cabStartBias: -0.32,
+    cabEndBias: 0.64,
+    hoodNacaScoops: true,
+  },
+  boss_14_wrx: {
+    silhouette: 'rally_sedan',
+    grille: 'spindle_evo',
+    headlights: 'quad_rally',
+    taillights: 'blade_bar',
+    noseLenScale: 0.98,
+    noseHeightScale: 1.0,
+    noseRake: -0.03,
+    tailLenScale: 0.94,
+    tailHScale: 1.04,
+    cabWScale: 1.03,
+    cabStartBias: -0.32,
+    cabEndBias: 0.64,
+    hoodNacaScoops: true,
+  },
+  boss_12_rs4: {
+    silhouette: 'rally_sedan',
+    grille: 'spindle_evo',
+    headlights: 'stacked_blade',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 1.02,
+    noseHeightScale: 0.98,
+    noseRake: -0.04,
+    tailLenScale: 0.96,
+    tailHScale: 1.02,
+    cabWScale: 1.03,
+    cabStartBias: -0.30,
+    cabEndBias: 0.65,
+    dtmBoxFenders: true,
+  },
+  boss_9_taz: {
+    silhouette: 'rally_sedan',
+    grille: 'standard',
+    headlights: 'dual_projector',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.0,
+    noseHeightScale: 0.98,
+    noseRake: -0.04,
+    tailLenScale: 0.94,
+    tailHScale: 1.02,
+    cabWScale: 1.02,
+    cabStartBias: -0.30,
+    cabEndBias: 0.63,
+  },
+  boss_4_earl: {
+    silhouette: 'rally_sedan',
+    grille: 'spindle_evo',
+    headlights: 'quad_rally',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 1.0,
+    noseHeightScale: 0.98,
+    noseRake: -0.04,
+    tailLenScale: 0.94,
+    tailHScale: 1.04,
+    cabWScale: 1.03,
+    cabStartBias: -0.32,
+    cabEndBias: 0.64,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  nissan_350z: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'stacked_blade',
+    taillights: 'tri_bar_pony',
+    noseLenScale: 1.10,
+    noseHeightScale: 0.90,
+    noseRake: -0.06,
+    tailLenScale: 0.80,
+    tailHScale: 1.0,
+    cabWScale: 0.96,
+    cabStartBias: -0.18,
+    cabEndBias: 0.72,
+  },
+  boss_13_370z: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'stacked_blade',
+    taillights: 'tri_bar_pony',
+    noseLenScale: 1.10,
+    noseHeightScale: 0.88,
+    noseRake: -0.07,
+    tailLenScale: 0.78,
+    tailHScale: 1.0,
+    cabWScale: 0.96,
+    cabStartBias: -0.18,
+    cabEndBias: 0.72,
+    dtmBoxFenders: true,
+  },
+  boss_15_brz: {
+    silhouette: 'fastback_coupe',
+    grille: 'wide_fmic',
+    headlights: 'stacked_blade',
+    taillights: 'dtm_l_hook',
+    noseLenScale: 1.04,
+    noseHeightScale: 0.88,
+    noseRake: -0.06,
+    tailLenScale: 0.88,
+    tailHScale: 0.98,
+    cabWScale: 0.96,
+    cabStartBias: -0.24,
+    cabEndBias: 0.60,
+    dtmBoxFenders: true,
+  },
+  skyline_r34: {
+    silhouette: 'dtm_box_flare',
+    grille: 'wide_fmic',
+    headlights: 'stacked_blade',
+    taillights: 'quad_afterburner',
+    noseLenScale: 1.06,
+    noseHeightScale: 0.96,
+    noseRake: -0.03,
+    tailLenScale: 1.02,
+    tailHScale: 1.03,
+    cabWScale: 1.01,
+    cabStartBias: -0.28,
+    cabEndBias: 0.56,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  vipera_gts: {
+    silhouette: 'viper_roadster',
+    grille: 'crosshair_viper',
+    headlights: 'viper_fang',
+    taillights: 'viper_full_strip',
+    noseLenScale: 1.24,
+    noseHeightScale: 0.86,
+    noseRake: -0.06,
+    tailLenScale: 0.86,
+    tailHScale: 1.02,
+    cabWScale: 0.93,
+    cabStartBias: 0.04,
+    cabEndBias: 0.62,
+    doubleBubbleRoof: true,
+    sideExitPipes: true,
+    hoodNacaScoops: true,
+  },
+  boss_6_jade: {
+    silhouette: 'viper_roadster',
+    grille: 'pony_slats',
+    headlights: 'angel_halo',
+    taillights: 'tri_bar_pony',
+    noseLenScale: 1.14,
+    noseHeightScale: 1.02,
+    noseRake: -0.02,
+    tailLenScale: 0.96,
+    tailHScale: 1.05,
+    cabWScale: 0.98,
+    cabStartBias: -0.10,
+    cabEndBias: 0.56,
+    rearWindowLouvers: true,
+  },
+  corvette_c6r: {
+    silhouette: 'c6r_gt1',
+    grille: 'beak_v8',
+    headlights: 'stacked_blade',
+    taillights: 'quad_afterburner',
+    noseLenScale: 1.18,
+    noseHeightScale: 0.78,
+    noseRake: -0.09,
+    tailLenScale: 0.88,
+    tailHScale: 1.02,
+    cabWScale: 0.95,
+    cabStartBias: -0.08,
+    cabEndBias: 0.64,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  boss_2_bull: {
+    silhouette: 'c6r_gt1',
+    grille: 'beak_v8',
+    headlights: 'stacked_blade',
+    taillights: 'quad_afterburner',
+    noseLenScale: 1.18,
+    noseHeightScale: 0.78,
+    noseRake: -0.09,
+    tailLenScale: 0.88,
+    tailHScale: 1.02,
+    cabWScale: 0.95,
+    cabStartBias: -0.08,
+    cabEndBias: 0.64,
+    dtmBoxFenders: true,
+    hoodNacaScoops: true,
+  },
+  gallardo_sv: {
+    silhouette: 'wedge_exotic',
+    grille: 'wedge_split',
+    headlights: 'y_exotic',
+    taillights: 'y_exotic_tail',
+    noseLenScale: 0.98,
+    noseHeightScale: 0.70,
+    noseRake: -0.12,
+    tailLenScale: 1.14,
+    tailHScale: 1.05,
+    cabWScale: 0.94,
+    cabStartBias: -0.46,
+    cabEndBias: 0.28,
+    sideIntakePods: true,
+  },
+  boss_3_ming: {
+    silhouette: 'wedge_exotic',
+    grille: 'wedge_split',
+    headlights: 'y_exotic',
+    taillights: 'y_exotic_tail',
+    noseLenScale: 0.98,
+    noseHeightScale: 0.70,
+    noseRake: -0.12,
+    tailLenScale: 1.14,
+    tailHScale: 1.05,
+    cabWScale: 0.94,
+    cabStartBias: -0.46,
+    cabEndBias: 0.28,
+    sideIntakePods: true,
+  },
+  boss_11_nsx: {
+    silhouette: 'wedge_exotic',
+    grille: 'wide_fmic',
+    headlights: 'sleepy_slit',
+    taillights: 'rx7_oval_bar',
+    noseLenScale: 1.0,
+    noseHeightScale: 0.74,
+    noseRake: -0.10,
+    tailLenScale: 1.12,
+    tailHScale: 1.02,
+    cabWScale: 0.94,
+    cabStartBias: -0.44,
+    cabEndBias: 0.30,
+    sideIntakePods: true,
+  },
+  carrera_gtx: {
+    silhouette: 'speedster_targa',
+    grille: 'beak_v8',
+    headlights: 'oval_porsche',
+    taillights: 'viper_full_strip',
+    noseLenScale: 1.02,
+    noseHeightScale: 0.74,
+    noseRake: -0.10,
+    tailLenScale: 1.12,
+    tailHScale: 1.04,
+    cabWScale: 0.93,
+    cabStartBias: -0.38,
+    cabEndBias: 0.24,
+    targaRollHoops: true,
+    sideIntakePods: true,
+  },
+  boss_5_baron: {
+    silhouette: 'speedster_targa',
+    grille: 'beak_v8',
+    headlights: 'oval_porsche',
+    taillights: 'blade_bar',
+    noseLenScale: 1.02,
+    noseHeightScale: 0.78,
+    noseRake: -0.09,
+    tailLenScale: 1.04,
+    tailHScale: 1.02,
+    cabWScale: 0.95,
+    cabStartBias: -0.34,
+    cabEndBias: 0.34,
+    sideIntakePods: true,
+  },
+};
+
+function resolveCarDesignProfile(spec: CarSpec, isPolice?: boolean): CarDesignProfile {
+  if (!isPolice && CAR_DESIGN_PROFILES[spec.id]) {
+    return CAR_DESIGN_PROFILES[spec.id];
+  }
+  switch (spec.bodyStyle) {
+    case 'exotic':
+      return {
+        silhouette: 'wedge_exotic',
+        grille: 'wedge_split',
+        headlights: 'y_exotic',
+        taillights: 'y_exotic_tail',
+        noseLenScale: 0.98,
+        noseHeightScale: 0.72,
+        noseRake: -0.11,
+        tailLenScale: 1.12,
+        tailHScale: 1.04,
+        cabWScale: 0.94,
+        cabStartBias: -0.44,
+        cabEndBias: 0.32,
+        sideIntakePods: true,
+      };
+    case 'muscle':
+      return {
+        silhouette: 'viper_roadster',
+        grille: 'pony_slats',
+        headlights: 'dual_projector',
+        taillights: 'tri_bar_pony',
+        noseLenScale: 1.16,
+        noseHeightScale: 0.96,
+        noseRake: -0.03,
+        tailLenScale: 0.94,
+        tailHScale: 1.04,
+        cabWScale: 0.96,
+        cabStartBias: -0.08,
+        cabEndBias: 0.56,
+        rearWindowLouvers: !isPolice,
+      };
+    case 'gtr':
+      return {
+        silhouette: 'dtm_box_flare',
+        grille: 'wide_fmic',
+        headlights: 'stacked_blade',
+        taillights: 'quad_afterburner',
+        noseLenScale: 1.06,
+        noseHeightScale: 0.95,
+        noseRake: -0.04,
+        tailLenScale: 1.0,
+        tailHScale: 1.02,
+        cabWScale: 1.0,
+        cabStartBias: -0.26,
+        cabEndBias: 0.56,
+        dtmBoxFenders: !isPolice,
+      };
+    case 'sedan':
+      return {
+        silhouette: 'rally_sedan',
+        grille: 'standard',
+        headlights: isPolice ? 'dual_projector' : 'quad_rally',
+        taillights: 'blade_bar',
+        noseLenScale: 1.0,
+        noseHeightScale: 0.98,
+        noseRake: -0.03,
+        tailLenScale: 0.95,
+        tailHScale: 1.02,
+        cabWScale: 1.02,
+        cabStartBias: -0.30,
+        cabEndBias: 0.62,
+      };
+    case 'coupe':
+    default:
+      return {
+        silhouette: 'fastback_coupe',
+        grille: 'wide_fmic',
+        headlights: 'stacked_blade',
+        taillights: 'blade_bar',
+        noseLenScale: 1.04,
+        noseHeightScale: 0.90,
+        noseRake: -0.05,
+        tailLenScale: 0.94,
+        tailHScale: 1.0,
+        cabWScale: 0.97,
+        cabStartBias: -0.24,
+        cabEndBias: 0.58,
+      };
+  }
+}
+
 export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
   const {
     spec,
@@ -553,7 +1134,9 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
   }
 
   const headTintColor =
-    HEADLIGHT_TINT_OPTIONS.find((h) => h.id === headlightTint)?.colorHex ?? '#FFFBEB';
+    custom?.headlightHex ??
+    HEADLIGHT_TINT_OPTIONS.find((h) => h.id === headlightTint)?.colorHex ??
+    '#FFFBEB';
 
   if (isPlayer) {
     const beamTex = getSharedHeadlightPoolTexture();
@@ -648,15 +1231,17 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
           ? { color: '#291D0B', metalness: 0.72, roughness: 0.02, env: 2.15, irid: 0.85 }
           : { color: '#050810', metalness: 0.42, roughness: 0.025, env: 1.92, irid: 0 };
 
+  const glassColor = custom?.windowTintHex ?? glassStyle.color;
+
   const glassMat = track(
     lowDetail
       ? new THREE.MeshStandardMaterial({
-          color: '#060A12',
+          color: glassColor,
           metalness: 0.55,
           roughness: 0.08,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: glassStyle.color,
+          color: glassColor,
           metalness: glassStyle.metalness,
           roughness: glassStyle.roughness,
           clearcoat: 1.0,
@@ -666,13 +1251,13 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         }),
   );
 
-  const rimColor = RIM_OPTIONS.find((r) => r.id === rimStyle)?.colorHex ?? '#CBD5E1';
+  const rimColor = custom?.rimHex ?? (RIM_OPTIONS.find((r) => r.id === rimStyle)?.colorHex ?? '#CBD5E1');
   const rimMat = track(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(rimColor),
-      metalness: rimStyle === 'black' || rimStyle === 'white' ? 0.35 : 0.96,
-      roughness: rimStyle === 'black' ? 0.32 : rimStyle === 'white' ? 0.24 : 0.11,
-      envMapIntensity: 1.45,
+      metalness: !custom?.rimHex && (rimStyle === 'black' || rimStyle === 'white') ? 0.35 : 0.94,
+      roughness: !custom?.rimHex && rimStyle === 'black' ? 0.32 : !custom?.rimHex && rimStyle === 'white' ? 0.24 : 0.12,
+      envMapIntensity: 1.6,
     }),
   );
 
@@ -847,52 +1432,61 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       { geo: new THREE.BoxGeometry(0.14, 0.08, 0.08), pos: [width * 0.38, clearance + lowerH * 0.42, hl - 0.01] },
     );
   } else {
-    // --- DETAILED CUBIC AUTOMOTIVE ARCHITECTURE (5 DISTINCT BODY STYLES + POLICE) ---
+    // --- DETAILED CUBIC AUTOMOTIVE ARCHITECTURE (CAR-SPECIFIC SILHOUETTES & PROPORTIONS) ---
+    const dp = resolveCarDesignProfile(spec, isPolice);
     const bodyWidthScale = isGtKit ? 1.05 : isWide ? 1.03 : bodyKit === 'street' ? 0.99 : 0.97;
     const bw = width * bodyWidthScale;
-    const isExotic = style === 'exotic' && !isPolice;
-    const isMuscle = style === 'muscle' && !isPolice;
-    const isGtr = style === 'gtr' && !isPolice;
-    const isSedan = style === 'sedan' || isPolice;
-    const isHatch = (spec.id === 'golf_gti' || spec.id === 'boss_10_gti' || spec.id === 'cobalt_gt') && !isPolice;
+    const isExotic = (dp.silhouette === 'wedge_exotic' || dp.silhouette === 'speedster_targa' || style === 'exotic') && !isPolice;
+    const isMuscle = (dp.silhouette === 'viper_roadster' || dp.silhouette === 'c6r_gt1' || style === 'muscle') && !isPolice;
+    const isGtr = (dp.silhouette === 'dtm_box_flare' || style === 'gtr') && !isPolice;
+    const isSedan = dp.silhouette === 'rally_sedan' || style === 'sedan' || isPolice;
+    const isHatch = dp.silhouette === 'hot_hatch' && !isPolice;
 
-    const lowerH = height * (isExotic ? 0.46 : isMuscle ? 0.52 : 0.54);
+    const lowerH = height * (isExotic ? 0.45 : isMuscle ? 0.50 : 0.54);
     const beltY = clearance + lowerH;
-    const cabH = height * (isExotic ? 0.42 : isMuscle ? 0.43 : 0.46);
+    const cabH = height * (isExotic ? 0.41 : isMuscle ? 0.42 : 0.46);
     roofY = beltY + cabH;
 
-    // 1. Core Stepped Cubic Chassis Tub (Center Cabin Section + Nose + Tail Blocks)
-    const noseLen = length * (isExotic ? 0.35 : isMuscle ? 0.41 : 0.33);
-    const tailLen = length * (isExotic ? 0.29 : isHatch ? 0.18 : 0.27);
+    // 1. Core Stepped Cubic Chassis Tub (Per-Model Nose/Mid/Tail Proportions & Rake)
+    const noseLen = length * 0.34 * dp.noseLenScale;
+    const tailLen = length * 0.27 * dp.tailLenScale;
     const midLen = Math.max(0.8, length - noseLen - tailLen + 0.14);
     const noseCenterZ = -hl + noseLen * 0.5;
     const tailCenterZ = hl - tailLen * 0.5;
     const midCenterZ = (noseCenterZ + noseLen * 0.5 + (tailCenterZ - tailLen * 0.5)) * 0.5;
 
-    const noseH = lowerH * (isExotic ? 0.68 : isMuscle ? 0.90 : 0.86);
-    const tailH = lowerH * (isExotic ? 1.04 : isMuscle ? 1.05 : 0.98);
+    const noseH = lowerH * dp.noseHeightScale;
+    const tailH = lowerH * dp.tailHScale;
 
     // Lower rocker sill core
     paintParts.push(
       // Central door/cockpit block (with clean waist step)
       { geo: makeChamferCube(bw * 0.95, lowerH, midLen, 0.042, isNpcTraffic), pos: [0, clearance + lowerH * 0.5, midCenterZ] },
-      // Front hood/nose block (sloped wedge for exotic, muscular flat slab for muscle, boxy nose for coupe/sedan)
+      // Front hood/nose block
       {
-        geo: makeChamferCube(bw * (isExotic ? 0.92 : 0.95), noseH, noseLen, 0.04, isNpcTraffic),
+        geo: makeChamferCube(bw * (isExotic ? 0.90 : dp.silhouette === 'c6r_gt1' ? 0.91 : 0.95), noseH, noseLen, 0.04, isNpcTraffic),
         pos: [0, clearance + noseH * 0.5, noseCenterZ],
-        rot: [isExotic ? -0.10 : -0.04, 0, 0],
+        rot: [dp.noseRake, 0, 0],
       },
       // Rear quarter / trunk deck block
       {
-        geo: makeChamferCube(bw * 0.97, tailH, tailLen, 0.04, isNpcTraffic),
+        geo: makeChamferCube(bw * (dp.silhouette === 'viper_roadster' ? 1.01 : 0.97), tailH, tailLen, 0.04, isNpcTraffic),
         pos: [0, clearance + tailH * 0.5, tailCenterZ],
       },
     );
 
-    const cabW = bw * (isExotic ? 0.77 : isMuscle ? 0.78 : 0.82);
-    const cabStartZ = isExotic ? -hl * 0.44 : isMuscle ? -hl * 0.10 : -hl * 0.28;
-    const cabEndZ = isHatch ? hl * 0.84 : isSedan ? hl * 0.62 : isExotic ? hl * 0.34 : hl * 0.56;
-    const cabLen = Math.max(1.1, cabEndZ - cabStartZ);
+    // Subtle model-specific haunch / hip sculpts on muscular/fastback cars
+    if (!isNpcTraffic && (dp.silhouette === 'viper_roadster' || dp.silhouette === 'fastback_coupe' || dp.dtmBoxFenders)) {
+      paintParts.push({
+        geo: makeChamferCube(bw * 1.02, lowerH * 0.36, tailLen * 0.72, 0.03, false),
+        pos: [0, clearance + lowerH * 0.72, rearAxleZ + 0.08],
+      });
+    }
+
+    const cabW = bw * 0.82 * dp.cabWScale;
+    const cabStartZ = hl * dp.cabStartBias;
+    const cabEndZ = hl * dp.cabEndBias;
+    const cabLen = Math.max(1.05, cabEndZ - cabStartZ);
     const cabCenterZ = (cabStartZ + cabEndZ) * 0.5;
 
     // Side door sculpting, crisp shut-line seam strips, aero side-skirt blades, winglets, fuel cap, and fender gill vents
@@ -941,7 +1535,9 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       carbonParts.push({ geo: wellRearGeo, pos: [lx, rearLinerY, rearAxleZ] });
     });
 
-    const flareOut = isGtKit ? 0.13 : isWide ? 0.095 : bodyKit === 'street' ? 0.065 : 0.048;
+    const flareOut =
+      (dp.dtmBoxFenders ? 0.035 : 0) +
+      (isGtKit ? 0.13 : isWide ? 0.095 : bodyKit === 'street' ? 0.065 : 0.048);
     const flareX = bw * 0.5 + flareOut * 0.35;
     const archTopY = wheelRadius * 2.24;
     const archW = wheelRadius * 2.42;
@@ -951,12 +1547,17 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
 
     [frontAxleZ, rearAxleZ].forEach((az) => {
       [-flareX, flareX].forEach((ax) => {
-        // Seamless horizontal top fender block + full-height cheek pillars framing the wheel
         paintParts.push(
           { geo: makeChamferCube(0.14 + flareOut, 0.105, archW, 0.022, isNpcTraffic), pos: [ax, archTopY, az] },
           { geo: makeChamferCube(0.12 + flareOut, cheekH, 0.21, 0.02, isNpcTraffic), pos: [ax, cheekCenterY, az - archW * 0.45] },
           { geo: makeChamferCube(0.12 + flareOut, cheekH, 0.21, 0.02, isNpcTraffic), pos: [ax, cheekCenterY, az + archW * 0.45] },
         );
+        if (dp.dtmBoxFenders && !isNpcTraffic) {
+          carbonParts.push({
+            geo: new THREE.BoxGeometry(0.05, cheekH * 0.72, 0.09),
+            pos: [ax * 1.01, cheekCenterY, az + archW * 0.48],
+          });
+        }
       });
     });
 
@@ -970,59 +1571,74 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       });
     }
 
-    // 3. Distinct Cubic Greenhouse Cabins (Style-Specific Geometry!)
-
-    // Tinted glass cabin core
+    // 3. Distinct Cubic Greenhouse Cabins (Model-Specific Roofs, Double-Bubbles, Targa Nacelles & Buttresses)
     glassParts.push(
       {
         geo: makeChamferCube(cabW * 0.96, cabH * 0.92, cabLen, 0.03, isNpcTraffic),
         pos: [0, beltY + cabH * 0.42, cabCenterZ],
       },
-      // Raked front windshield block
       {
         geo: makeChamferCube(cabW * 0.93, cabH * 0.88, 0.42, 0.02, isNpcTraffic),
         pos: [0, beltY + cabH * 0.40, cabStartZ - 0.12],
-        rot: [-0.52, 0, 0],
+        rot: [isExotic ? -0.62 : -0.52, 0, 0],
       },
     );
 
-    if (!isHatch) {
-      // Sloped rear fastback window block
+    if (!isHatch && !dp.targaRollHoops) {
       glassParts.push({
-        geo: makeChamferCube(cabW * 0.92, cabH * 0.82, isExotic ? 0.55 : 0.48, 0.02, isNpcTraffic),
+        geo: makeChamferCube(cabW * 0.92, cabH * 0.82, isExotic ? 0.58 : 0.48, 0.02, isNpcTraffic),
         pos: [0, beltY + cabH * 0.36, cabEndZ + 0.16],
-        rot: [isExotic ? 0.72 : 0.54, 0, 0],
+        rot: [isExotic ? 0.76 : 0.54, 0, 0],
       });
     }
 
-    // Crisp painted Roof Cap + Bold Boxy A/B/C Pillars + Roof Scoops
-    const roofPlate = makeChamferCube(cabW * 0.94, 0.09, cabLen * 0.92, 0.025, isNpcTraffic);
-    if (!isNpcTraffic && (isExotic || isBossCar)) {
-      carbonParts.push({ geo: roofPlate, pos: [0, roofY - 0.03, cabCenterZ] });
+    // Roof cap: Double-bubble sculptural domes, Targa twin-nacelle speedster humps, or crisp flat roof
+    if (dp.doubleBubbleRoof && !isNpcTraffic) {
+      const roofMatTarget = isExotic || isBossCar ? carbonParts : solidPaintParts;
+      roofMatTarget.push(
+        { geo: makeChamferCube(cabW * 0.43, 0.11, cabLen * 0.92, 0.028, false), pos: [-cabW * 0.24, roofY - 0.025, cabCenterZ] },
+        { geo: makeChamferCube(cabW * 0.43, 0.11, cabLen * 0.92, 0.028, false), pos: [cabW * 0.24, roofY - 0.025, cabCenterZ] },
+        { geo: makeChamferCube(cabW * 0.88, 0.07, cabLen * 0.90, 0.02, false), pos: [0, roofY - 0.045, cabCenterZ] },
+      );
     } else {
-      solidPaintParts.push({ geo: roofPlate, pos: [0, roofY - 0.03, cabCenterZ] });
+      const roofPlate = makeChamferCube(cabW * 0.94, 0.09, cabLen * 0.92, 0.025, isNpcTraffic);
+      if (!isNpcTraffic && (isExotic || isBossCar)) {
+        carbonParts.push({ geo: roofPlate, pos: [0, roofY - 0.03, cabCenterZ] });
+      } else {
+        solidPaintParts.push({ geo: roofPlate, pos: [0, roofY - 0.03, cabCenterZ] });
+      }
+    }
+
+    if (dp.targaRollHoops && !isNpcTraffic) {
+      [-cabW * 0.28, cabW * 0.28].forEach((hx) => {
+        solidPaintParts.push({
+          geo: makeChamferCube(0.24, 0.16, 0.86, 0.03, false),
+          pos: [hx, beltY + cabH * 0.48, cabEndZ + 0.38],
+          rot: [0.22, 0, 0],
+        });
+        chromeParts.push({
+          geo: new THREE.TorusGeometry(0.11, 0.024, 6, 10, Math.PI),
+          pos: [hx, beltY + cabH * 0.62, cabEndZ - 0.04],
+        });
+      });
     }
 
     if (!isNpcTraffic) {
       const pX = cabW * 0.46;
       [-pX, pX].forEach((px) => {
-        // Bold A-pillars (tucked flush into roof cap)
         carbonParts.push({
           geo: new THREE.BoxGeometry(0.062, cabH * 0.94, 0.075),
           pos: [px, beltY + cabH * 0.40, cabStartZ - 0.12],
-          rot: [-0.52, 0, 0],
+          rot: [isExotic ? -0.62 : -0.52, 0, 0],
         });
-        // Crisp window beltline & roof-edge surround molding strips
         carbonParts.push(
           { geo: new THREE.BoxGeometry(0.024, 0.03, cabLen * 0.90), pos: [px * 1.03, beltY + 0.02, cabCenterZ] },
           { geo: new THREE.BoxGeometry(0.024, 0.026, cabLen * 0.86), pos: [px * 1.01, roofY - 0.045, cabCenterZ] },
         );
-        // Bold B-pillar door divider
         carbonParts.push({
           geo: new THREE.BoxGeometry(0.055, cabH * 0.94, 0.10),
           pos: [px * 1.02, beltY + cabH * 0.44, cabCenterZ + 0.05],
         });
-        // Solid painted C-pillar buttress blocks
         solidPaintParts.push({
           geo: makeChamferCube(0.09, cabH * 0.96, isHatch ? 0.24 : 0.32, 0.02, false),
           pos: [px * 0.98, beltY + cabH * 0.42, cabEndZ + (isHatch ? -0.05 : 0.14)],
@@ -1030,13 +1646,17 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         });
       });
 
-      // Roof scoop for Exotic / Boss GT, or Rally vortex fin row for Sedan
+      // Roof scoop for Exotic / Boss GT, or Rally vortex fin row + roof air vent for Sedan
       if (isExotic || isBossCar) {
         carbonParts.push({
           geo: makeChamferCube(0.42, 0.11, 0.58, 0.02, false),
           pos: [0, roofY + 0.04, cabCenterZ - 0.08],
         });
       } else if (isSedan && !isPolice) {
+        carbonParts.push({
+          geo: makeChamferCube(0.28, 0.075, 0.32, 0.015, false),
+          pos: [0, roofY + 0.03, cabCenterZ - 0.18],
+        });
         [-0.45, -0.22, 0, 0.22, 0.45].forEach((vx) => {
           carbonParts.push({
             geo: new THREE.BoxGeometry(0.04, 0.06, 0.12),
@@ -1045,7 +1665,7 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         });
       }
 
-      // Sculpted Aero Wing Mirrors on Dual-Tone Stalks + Wiper Blades + Shark-Fin Antenna
+      // Sculpted Aero Wing Mirrors on Dual-Tone Stalks
       [-1, 1].forEach((s) => {
         carbonParts.push({
           geo: new THREE.BoxGeometry(0.11, 0.036, 0.055),
@@ -1131,30 +1751,33 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       hoodGroup.add(hoodLidMesh);
 
       if (isMuscle) {
-        const blower = new THREE.Mesh(
-          track(makeChamferCube(bw * 0.34, 0.15, length * 0.24, 0.025, false)),
-          carbonMat,
-        );
-        blower.position.set(0, 0.07, -hl * 0.44 - hoodPivotZ);
-        hoodGroup.add(blower);
+        if (!dp.sideExitPipes) {
+          const blower = new THREE.Mesh(
+            track(makeChamferCube(bw * 0.34, 0.15, length * 0.24, 0.025, false)),
+            carbonMat,
+          );
+          blower.position.set(0, 0.07, -hl * 0.44 - hoodPivotZ);
+          hoodGroup.add(blower);
 
-        const pipeGeo = track(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8));
-        pipeGeo.rotateX(Math.PI / 2);
-        [-0.11, 0.11].forEach((px) => {
-          const pipe = new THREE.Mesh(pipeGeo, chromeMat);
-          pipe.position.set(px, 0.12, -hl * 0.56 - hoodPivotZ);
-          hGroup.add(pipe);
-        });
-        // Matte Black Rear Window Louver Slats
-        for (let lv = 0; lv < 4; lv++) {
-          carbonParts.push({
-            geo: new THREE.BoxGeometry(cabW * 0.80, 0.03, 0.11),
-            pos: [0, beltY + cabH * (0.72 - lv * 0.16), cabEndZ + 0.05 + lv * 0.13],
-            rot: [0.22, 0, 0],
+          const pipeGeo = track(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8));
+          pipeGeo.rotateX(Math.PI / 2);
+          [-0.11, 0.11].forEach((px) => {
+            const pipe = new THREE.Mesh(pipeGeo, chromeMat);
+            pipe.position.set(px, 0.12, -hl * 0.56 - hoodPivotZ);
+            hGroup.add(pipe);
           });
         }
-      } else if (isExotic) {
-        // Massive Boxed Side Air-Intake Pods + Mid-Engine V10 Plenum Showcase
+        if (dp.rearWindowLouvers) {
+          for (let lv = 0; lv < 4; lv++) {
+            carbonParts.push({
+              geo: new THREE.BoxGeometry(cabW * 0.80, 0.03, 0.11),
+              pos: [0, beltY + cabH * (0.72 - lv * 0.16), cabEndZ + 0.05 + lv * 0.13],
+              rot: [0.22, 0, 0],
+            });
+          }
+        }
+      }
+      if (isExotic || dp.sideIntakePods) {
         [-bw * 0.49, bw * 0.49].forEach((sx) => {
           carbonParts.push(
             { geo: makeChamferCube(0.16, lowerH * 0.54, 0.72, 0.02, false), pos: [sx, clearance + lowerH * 0.48, 0.22] },
@@ -1185,6 +1808,13 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         [-bw * 0.24, bw * 0.24].forEach((ex) => {
           const ext = new THREE.Mesh(extractorGeo, carbonMat);
           ext.position.set(ex, 0.035, -hl * 0.52 - hoodPivotZ);
+          hGroup.add(ext);
+        });
+      } else if (dp.hoodNacaScoops) {
+        const nacaGeo = track(makeChamferCube(0.22, 0.055, 0.52, 0.012, false));
+        [-bw * 0.21, bw * 0.21].forEach((ex) => {
+          const ext = new THREE.Mesh(nacaGeo, carbonMat);
+          ext.position.set(ex, 0.038, -hl * 0.50 - hoodPivotZ);
           hGroup.add(ext);
         });
       } else {
@@ -1240,14 +1870,18 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       frontLip.position.set(0, -0.10, -hl - 0.01 - fbPivotZ);
 
       const frontGrill = new THREE.Mesh(
-        track(new THREE.BoxGeometry(bw * 0.58, lowerH * 0.36, 0.10)),
+        track(new THREE.BoxGeometry(bw * (dp.grille === 'wide_fmic' ? 0.64 : 0.56), lowerH * 0.36, 0.10)),
         carbonMat,
       );
       frontGrill.position.set(0, lowerH * 0.28 - 0.12, -hl + 0.02 - fbPivotZ);
 
       const grillBezel = new THREE.Mesh(
-        track(new THREE.BoxGeometry(bw * 0.61, 0.024, 0.06)),
-        isGtKit || upgradeStage.isMaxed ? caliperMat : chromeMat,
+        track(new THREE.BoxGeometry(bw * 0.61, 0.026, 0.06)),
+        dp.grille === 'gti_red_bar'
+          ? brakeLightMat
+          : isGtKit || upgradeStage.isMaxed
+            ? caliperMat
+            : chromeMat,
       );
       grillBezel.position.set(0, lowerH * 0.45 - 0.12, -hl - 0.01 - fbPivotZ);
 
@@ -1256,6 +1890,53 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         chromeMat,
       );
       intercooler.position.set(0, lowerH * 0.26 - 0.12, -hl + 0.005 - fbPivotZ);
+
+      if (dp.grille === 'twin_kidney') {
+        const kidGeo = track(makeChamferCube(bw * 0.20, lowerH * 0.28, 0.07, 0.015, false));
+        const trimGeo = track(makeChamferCube(bw * 0.22, lowerH * 0.30, 0.05, 0.015, false));
+        [-bw * 0.135, bw * 0.135].forEach((kx) => {
+          const trim = new THREE.Mesh(trimGeo, isGtKit ? caliperMat : chromeMat);
+          trim.position.set(kx, lowerH * 0.46 - 0.12, -hl - 0.005 - fbPivotZ);
+          const kid = new THREE.Mesh(kidGeo, carbonMat);
+          kid.position.set(kx, lowerH * 0.46 - 0.12, -hl - 0.016 - fbPivotZ);
+          frontBumperGroup!.add(trim, kid);
+        });
+      } else if (dp.grille === 'crosshair_viper') {
+        const vBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.055, lowerH * 0.34, 0.07)), solidPaintMat);
+        vBar.position.set(0, lowerH * 0.30 - 0.12, -hl - 0.018 - fbPivotZ);
+        const hBar = new THREE.Mesh(track(new THREE.BoxGeometry(bw * 0.54, 0.048, 0.07)), solidPaintMat);
+        hBar.position.set(0, lowerH * 0.30 - 0.12, -hl - 0.018 - fbPivotZ);
+        frontBumperGroup.add(vBar, hBar);
+      } else if (dp.grille === 'pony_slats') {
+        const fogLampGeo = track(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 10));
+        fogLampGeo.rotateX(Math.PI / 2);
+        [-bw * 0.14, bw * 0.14].forEach((fx) => {
+          const fogL = new THREE.Mesh(fogLampGeo, headlightMat);
+          fogL.position.set(fx, lowerH * 0.36 - 0.12, -hl - 0.012 - fbPivotZ);
+          frontBumperGroup!.add(fogL);
+        });
+      } else if (dp.grille === 'beak_v8') {
+        const centerBeak = new THREE.Mesh(
+          track(makeChamferCube(bw * 0.24, lowerH * 0.18, 0.24, 0.02, false)),
+          solidPaintMat,
+        );
+        centerBeak.position.set(0, lowerH * 0.34 - 0.12, -hl - 0.04 - fbPivotZ);
+        frontBumperGroup.add(centerBeak);
+      } else if (dp.grille === 'wedge_split') {
+        const splitPillar = new THREE.Mesh(
+          track(makeChamferCube(0.11, lowerH * 0.36, 0.14, 0.015, false)),
+          solidPaintMat,
+        );
+        splitPillar.position.set(0, lowerH * 0.28 - 0.12, -hl - 0.02 - fbPivotZ);
+        frontBumperGroup.add(splitPillar);
+      } else if (dp.grille === 'spindle_evo') {
+        const trapCenter = new THREE.Mesh(
+          track(makeChamferCube(bw * 0.44, lowerH * 0.44, 0.11, 0.02, false)),
+          carbonMat,
+        );
+        trapCenter.position.set(0, lowerH * 0.36 - 0.12, -hl - 0.012 - fbPivotZ);
+        frontBumperGroup.add(trapCenter);
+      }
 
       if (upgradeStage.hasHighPower || isStreetKit) {
         const pipeElbowGeo = track(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 8));
@@ -1369,19 +2050,48 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
     if (!isNpcTraffic) {
       [-bw * 0.32, bw * 0.32].forEach((hx) => {
         const s = hx < 0 ? -1 : 1;
-        // Twin circular xenon/LED projector barrels inside housing + dual chrome halos + sharp L-shaped LED DRL strip + amber corner lens
-        const projGeo = new THREE.CylinderGeometry(0.034, 0.038, 0.05, 10);
-        projGeo.rotateX(Math.PI / 2);
-        headlightParts.push(
-          { geo: projGeo, pos: [hx - s * 0.075, headY + 0.01, -hl - 0.012] },
-          { geo: projGeo.clone(), pos: [hx + s * 0.075, headY + 0.01, -hl - 0.012] },
-          { geo: new THREE.BoxGeometry(0.36, 0.022, 0.06), pos: [hx, headY - 0.044, -hl - 0.015] },
-          { geo: new THREE.BoxGeometry(0.28, 0.014, 0.055), pos: [hx - s * 0.03, headY + 0.05, -hl - 0.014] },
-        );
-        chromeParts.push(
-          { geo: new THREE.TorusGeometry(0.042, 0.008, 6, 10), pos: [hx - s * 0.075, headY + 0.01, -hl - 0.01] },
-          { geo: new THREE.TorusGeometry(0.042, 0.008, 6, 10), pos: [hx + s * 0.075, headY + 0.01, -hl - 0.01] },
-        );
+        if (dp.headlights === 'angel_halo') {
+          headlightParts.push(
+            { geo: new THREE.TorusGeometry(0.056, 0.012, 6, 14), pos: [hx - s * 0.07, headY + 0.005, -hl - 0.014] },
+            { geo: new THREE.TorusGeometry(0.052, 0.012, 6, 14), pos: [hx + s * 0.07, headY + 0.005, -hl - 0.014] },
+            { geo: new THREE.BoxGeometry(0.30, 0.018, 0.05), pos: [hx, headY + 0.062, -hl - 0.012] },
+          );
+        } else if (dp.headlights === 'sleepy_slit') {
+          headlightParts.push(
+            { geo: new THREE.BoxGeometry(0.32, 0.036, 0.08), pos: [hx, headY + 0.042, -hl + 0.01] },
+            { geo: new THREE.BoxGeometry(0.28, 0.02, 0.06), pos: [hx, headY - 0.032, -hl - 0.014] },
+          );
+        } else if (dp.headlights === 'y_exotic') {
+          headlightParts.push(
+            { geo: new THREE.BoxGeometry(0.30, 0.026, 0.06), pos: [hx, headY + 0.01, -hl - 0.012], rot: [0, 0, s * 0.35] },
+            { geo: new THREE.BoxGeometry(0.18, 0.022, 0.06), pos: [hx + s * 0.08, headY - 0.03, -hl - 0.012], rot: [0, 0, s * -0.45] },
+          );
+        } else if (dp.headlights === 'oval_porsche') {
+          const ovalGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.06, 12);
+          ovalGeo.rotateX(Math.PI / 2);
+          headlightParts.push(
+            { geo: ovalGeo, pos: [hx, headY + 0.03, -hl - 0.008] },
+            { geo: new THREE.BoxGeometry(0.24, 0.02, 0.055), pos: [hx, headY - 0.04, -hl - 0.014] },
+          );
+        } else if (dp.headlights === 'stacked_blade' || dp.headlights === 'viper_fang') {
+          headlightParts.push(
+            { geo: new THREE.BoxGeometry(0.34, 0.038, 0.07), pos: [hx, headY + 0.012, -hl - 0.012], rot: [0, 0, s * 0.16] },
+            { geo: new THREE.BoxGeometry(0.22, 0.026, 0.065), pos: [hx + s * 0.05, headY - 0.035, -hl - 0.014], rot: [0, 0, s * -0.14] },
+          );
+        } else {
+          const projGeo = new THREE.CylinderGeometry(0.034, 0.038, 0.05, 10);
+          projGeo.rotateX(Math.PI / 2);
+          headlightParts.push(
+            { geo: projGeo, pos: [hx - s * 0.075, headY + 0.01, -hl - 0.012] },
+            { geo: projGeo.clone(), pos: [hx + s * 0.075, headY + 0.01, -hl - 0.012] },
+            { geo: new THREE.BoxGeometry(0.36, 0.022, 0.06), pos: [hx, headY - 0.044, -hl - 0.015] },
+            { geo: new THREE.BoxGeometry(0.28, 0.014, 0.055), pos: [hx - s * 0.03, headY + 0.05, -hl - 0.014] },
+          );
+          chromeParts.push(
+            { geo: new THREE.TorusGeometry(0.042, 0.008, 6, 10), pos: [hx - s * 0.075, headY + 0.01, -hl - 0.01] },
+            { geo: new THREE.TorusGeometry(0.042, 0.008, 6, 10), pos: [hx + s * 0.075, headY + 0.01, -hl - 0.01] },
+          );
+        }
         accentParts.push(
           { geo: new THREE.BoxGeometry(0.045, 0.055, 0.055), pos: [hx + s * 0.165, headY + 0.005, -hl - 0.005] },
         );
@@ -1393,26 +2103,65 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       );
     }
 
-    // Extra Quad Rally Fog Lamps on Sedan
-    if (isSedan && !isPolice && !isNpcTraffic) {
+    // Extra Quad Rally Fog Lamps
+    if ((dp.headlights === 'quad_rally' || (isSedan && !isPolice)) && !isNpcTraffic) {
       headlightParts.push(
         { geo: new THREE.BoxGeometry(0.14, 0.10, 0.08), pos: [-bw * 0.18, clearance + 0.20, -hl - 0.02] },
         { geo: new THREE.BoxGeometry(0.14, 0.10, 0.08), pos: [bw * 0.18, clearance + 0.20, -hl - 0.02] },
       );
     }
 
-    if (isGtr && !isNpcTraffic) {
+    if (!isNpcTraffic && dp.taillights === 'quad_afterburner') {
       [-bw * 0.36, -bw * 0.22, bw * 0.22, bw * 0.36].forEach((tx) => {
-        const ringG = new THREE.TorusGeometry(0.048, 0.016, 6, 12);
-        taillightParts.push({ geo: ringG, pos: [tx, tailLampY, hl + 0.015] });
+        taillightParts.push({ geo: new THREE.TorusGeometry(0.052, 0.017, 6, 14), pos: [tx, tailLampY, hl + 0.016] });
       });
+    } else if (!isNpcTraffic && dp.taillights === 'tri_bar_pony') {
+      [-1, 1].forEach((s) => {
+        [0.24, 0.32, 0.40].forEach((latFrac) => {
+          taillightParts.push({
+            geo: new THREE.BoxGeometry(0.052, 0.125, 0.065),
+            pos: [s * bw * latFrac, tailLampY, hl + 0.012],
+          });
+        });
+      });
+    } else if (!isNpcTraffic && dp.taillights === 'rx7_oval_bar') {
+      [-bw * 0.35, -bw * 0.22, bw * 0.22, bw * 0.35].forEach((tx) => {
+        taillightParts.push({ geo: new THREE.BoxGeometry(0.11, 0.075, 0.068), pos: [tx, tailLampY + 0.008, hl + 0.012] });
+      });
+      taillightParts.push({ geo: new THREE.BoxGeometry(bw * 0.86, 0.022, 0.06), pos: [0, tailLampY - 0.04, hl + 0.012] });
+    } else if (!isNpcTraffic && dp.taillights === 'y_exotic_tail') {
+      [-1, 1].forEach((s) => {
+        taillightParts.push(
+          { geo: new THREE.BoxGeometry(0.28, 0.028, 0.065), pos: [s * bw * 0.32, tailLampY + 0.01, hl + 0.014], rot: [0, 0, s * -0.22] },
+          { geo: new THREE.BoxGeometry(0.16, 0.026, 0.065), pos: [s * bw * 0.25, tailLampY - 0.028, hl + 0.014], rot: [0, 0, s * 0.32] },
+        );
+      });
+    } else if (!isNpcTraffic && dp.taillights === 'hatch_c_lamp') {
+      [-1, 1].forEach((s) => {
+        taillightParts.push(
+          { geo: new THREE.BoxGeometry(0.26, 0.036, 0.065), pos: [s * bw * 0.33, tailLampY + 0.038, hl + 0.012] },
+          { geo: new THREE.BoxGeometry(0.26, 0.036, 0.065), pos: [s * bw * 0.33, tailLampY - 0.036, hl + 0.012] },
+          { geo: new THREE.BoxGeometry(0.055, 0.11, 0.065), pos: [s * bw * 0.42, tailLampY, hl + 0.012] },
+        );
+      });
+    } else if (!isNpcTraffic && dp.taillights === 'dtm_l_hook') {
+      [-1, 1].forEach((s) => {
+        taillightParts.push(
+          { geo: new THREE.BoxGeometry(0.36, 0.036, 0.065), pos: [s * bw * 0.30, tailLampY - 0.02, hl + 0.012] },
+          { geo: new THREE.BoxGeometry(0.14, 0.075, 0.065), pos: [s * bw * 0.39, tailLampY + 0.02, hl + 0.012] },
+        );
+      });
+    } else if (!isNpcTraffic && dp.taillights === 'viper_full_strip') {
+      taillightParts.push(
+        { geo: new THREE.BoxGeometry(bw * 0.88, 0.038, 0.068), pos: [0, tailLampY + 0.008, hl + 0.014] },
+        { geo: new THREE.BoxGeometry(bw * 0.72, 0.024, 0.062), pos: [0, clearance + tailH + 0.015, hl - 0.18] },
+      );
     } else {
       taillightParts.push(
         { geo: new THREE.BoxGeometry(0.38, 0.058, 0.07), pos: [-bw * 0.30, tailLampY + 0.018, hl + 0.01] },
         { geo: new THREE.BoxGeometry(0.38, 0.058, 0.07), pos: [bw * 0.30, tailLampY + 0.018, hl + 0.01] },
       );
       if (!isNpcTraffic) {
-        // Connected full-width LED signature blade + upper deck 3rd brake light strip
         taillightParts.push(
           { geo: new THREE.BoxGeometry(bw * 0.84, 0.02, 0.06), pos: [0, tailLampY - 0.042, hl + 0.012] },
           { geo: new THREE.BoxGeometry(bw * 0.26, 0.022, 0.05), pos: [0, clearance + tailH + 0.015, hl - 0.18] },
@@ -1457,14 +2206,31 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         spoilerStyle === 'auto'
           ? isBossCar || upgradeStage.hasProAero
             ? 'gt_wing'
-            : isMuscle
-              ? 'ducktail'
-              : isHatch
-                ? 'hatch_roof'
-                : 'sport'
+            : dp.hoopWing
+              ? 'hoop_wing'
+              : isMuscle
+                ? 'ducktail'
+                : isHatch
+                  ? 'hatch_roof'
+                  : 'sport'
           : spoilerStyle;
 
-      if (resolvedWing === 'chassis_mount') {
+      if (resolvedWing === 'hoop_wing') {
+        const hoopH = 0.26;
+        const archTop = new THREE.Mesh(
+          track(makeChamferCube(bw * 0.94, 0.052, 0.26, 0.015, false)),
+          solidPaintMat,
+        );
+        archTop.position.set(0, hoopH, 0.02);
+        const legGeo = track(makeChamferCube(0.075, hoopH + 0.04, 0.26, 0.014, false));
+        [-1, 1].forEach((s) => {
+          const leg = new THREE.Mesh(legGeo, solidPaintMat);
+          leg.position.set(s * bw * 0.44, hoopH * 0.5, 0.02);
+          leg.rotation.z = s * 0.14;
+          spoilerGroup!.add(leg);
+        });
+        spoilerGroup.add(archTop);
+      } else if (resolvedWing === 'chassis_mount') {
         const wingH = 0.44;
         const mainWing = new THREE.Mesh(
           track(makeChamferCube(bw * 1.12, 0.048, 0.36, 0.01, false)),
@@ -1601,7 +2367,7 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       carbonParts.push({ geo: boreGeo, pos: [ex, clearance + 0.09, hl + 0.12] });
     }
   });
-  if (style === 'muscle' && !lowDetail && !isPolice && !isRhino) {
+  if ((style === 'muscle' || spec.id === 'vipera_gts') && !lowDetail && !isPolice && !isRhino) {
     [-width * 0.50, width * 0.50].forEach((sx) => {
       const sideEx = new THREE.CylinderGeometry(0.045, 0.045, 0.45, 8);
       sideEx.rotateX(Math.PI / 2);
@@ -1857,9 +2623,11 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
       rimDesign,
     );
     const hub = new THREE.Group();
-    hub.position.set(wd.x, wheelRadius, wd.z);
+    const camberEdgeDrop = Math.sin(baseCamberRad) * (wheelWidth * 0.42);
+    hub.position.set(wd.x, wheelRadius - camberEdgeDrop - 0.004, wd.z);
     built.pivot.position.set(0, 0, 0);
-    built.pivot.rotation.z = wd.isLeft ? baseCamberRad : -baseCamberRad;
+    // Negative camber tilts tire tops INWARD toward chassis: left (-X) rotates negative Z, right (+X) rotates positive Z
+    built.pivot.rotation.z = wd.isLeft ? -baseCamberRad : baseCamberRad;
     if (wd.isFront && wd.isLeft) {
       wheelFrontLeft.add(built.pivot);
       hub.add(wheelFrontLeft);

@@ -261,7 +261,7 @@ export async function saveCloudCarConfig(uid: string, config: GarageCarConfig): 
   if (!auth.currentUser || auth.currentUser.uid !== uid) return;
   const safe = normalizeCarConfig(config, config.carId, uid);
   const path = `users/${uid}/garage/${safe.carId}`;
-  const payload = {
+  const payload: Record<string, unknown> = {
     ownerId: uid,
     carId: safe.carId.slice(0, 32),
     engineLevel: clampInt(safe.engineLevel, 1, MAX_UPGRADE_LEVEL),
@@ -287,6 +287,9 @@ export async function saveCloudCarConfig(uid: string, config: GarageCarConfig): 
     engineSound: sanitizeEngineSound(safe.engineSound),
     updatedAt: serverTimestamp(),
   };
+  if (safe.rimHex) payload.rimHex = safe.rimHex;
+  if (safe.windowTintHex) payload.windowTintHex = safe.windowTintHex;
+  if (safe.headlightHex) payload.headlightHex = safe.headlightHex;
   try {
     await setDoc(doc(db, 'users', uid, 'garage', safe.carId), payload);
   } catch (error) {
