@@ -65,6 +65,12 @@ export interface CooldownZone {
   radius: number;
 }
 
+export interface ServiceBay {
+  id: number;
+  position: THREE.Vector3;
+  radius: number;
+}
+
 export interface TrackRamp {
   id: number;
   position: THREE.Vector3;
@@ -141,6 +147,7 @@ export interface BuiltTrack {
   speedTraps: SpeedTrap[];
   pursuitBreakers: PursuitBreaker[];
   cooldownZones: CooldownZone[];
+  serviceBays: ServiceBay[];
   ramps: TrackRamp[];
   smashables: SmashableProp[];
   tollbooths: TollboothGate[];
@@ -175,7 +182,19 @@ export interface BuiltTrack {
     tangent: THREE.Vector3;
     distanceSq: number;
   } | null;
-  updateAnimations: (timeSec: number, countdownInt: number, introActive: boolean) => void;
+  crowdStats: {
+    drawCalls: number;
+    spectatorCount: number;
+    cheeringCount: number;
+  };
+  setAtmosphereLighting: (darknessFactor: number, roadWetness: number, rainIntensity: number) => void;
+  updateAnimations: (
+    timeSec: number,
+    countdownInt: number,
+    introActive: boolean,
+    playerX?: number,
+    playerZ?: number,
+  ) => void;
   dispose: () => void;
 }
 
@@ -3510,6 +3529,8 @@ export function buildTrack(
     });
   });
 
+  const animCranes: { group: THREE.Group; baseRotY: number; phase: number }[] = [];
+
   // --- 4. Track-Specific Iconic Landmarks (High-Detail Multi-Part Monuments) ---
   if (hasHarborBay) {
     // Suspension Bridge Towers + Real 3D Steel Stay Cables + Sea Caissons (Verified clear of shortcut cutouts & other road decks)
@@ -3712,6 +3733,7 @@ export function buildTrack(
       craneBeacon.position.set(0, 47, 0);
       cg.add(quay, tieL, tieR, tieTop, boom, cab, counter, spreader, craneBeacon);
       group.add(cg);
+      animCranes.push({ group: cg, baseRotY: 0.25, phase: ci * 1.9 });
     });
 
     const sxShip = waterCenterX + 80;
@@ -5047,6 +5069,39 @@ export function buildTrack(
     cooldownZones.push({ id: i, position: pos, radius: 10.5 });
   });
 
+  // --- 12b. Service Bays (Roadside Repair Pads — gradual mechanical & body repair) ---
+  const serviceBays: ServiceBay[] = [];
+  const serviceBaySpecs = [
+    { prog: 0.23, side: 1 },
+    { prog: 0.64, side: -1 },
+  ];
+  const servicePadMat = track(
+    new THREE.MeshBasicMaterial({ color: '#06B6D4', transparent: true, opacity: 0.62, depthWrite: false }),
+  );
+  const servicePadGeo = track(new THREE.RingGeometry(4.0, 6.0, 24));
+  servicePadGeo.rotateX(-Math.PI / 2);
+  const serviceCrossGeo = track(new THREE.BoxGeometry(3.4, 0.08, 1.0));
+
+  serviceBaySpecs.forEach((spec, i) => {
+    const idx = resolveClearIdx(spec.prog, 8);
+    const s = samples[idx];
+    const lat = spec.side * (roadHalfWidth - 1.9);
+    const pos = s.point.clone().addScaledVector(s.right, lat);
+    pos.y += lat * Math.sin(s.bankAngle);
+    const marker = new THREE.Mesh(servicePadGeo, servicePadMat);
+    marker.position.set(pos.x, pos.y + 0.1, pos.z);
+    group.add(marker);
+    const crossA = new THREE.Mesh(serviceCrossGeo, servicePadMat);
+    crossA.position.set(pos.x, pos.y + 0.11, pos.z);
+    crossA.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
+    group.add(crossA);
+    const crossB = new THREE.Mesh(serviceCrossGeo, servicePadMat);
+    crossB.position.set(pos.x, pos.y + 0.11, pos.z);
+    crossB.rotation.y = crossA.rotation.y + Math.PI * 0.5;
+    group.add(crossB);
+    serviceBays.push({ id: i, position: pos, radius: 11.2 });
+  });
+
   // --- 13. Cobra-Head Highway Streetlights, Neon Gantry Arches, Delineators & Corner Chevron Signs ---
   const lightPoleCount = 128;
   const poleGeo = track(new THREE.CylinderGeometry(0.12, 0.2, 8.4, 8));
@@ -5509,6 +5564,136 @@ export function buildTrack(
     gsG.add(canopy, floodBar);
     group.add(gsG);
   });
+
+  // --- 14A-bis. Instanced Roadside Crowds (Fixed 3 InstancedMesh Draw Calls, Proximity Idle -> Cheer) ---
+  interface CrowdEntry {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    phase: number;
+    scale: number;
+    cheerMix: number;
+    wasAnimated: boolean;
+  }
+  const crowdEntries: CrowdEntry[] = [];
+  const crowdOccupied: { x: number; z: number }[] = [];
+  const tryPushSpectator = (sx: number, sy: number, sz: number, yaw: number, seed: number) => {
+    if (crowdEntries.length >= 128) return;
+    if (!isClearOfTrack(sx, sz, barrierHalfWidth + 2.4)) return;
+    if (!isClearOfShortcuts(sx, sz, 4.8)) return;
+    for (let oi = 0; oi < crowdOccupied.length; oi++) {
+      const o = crowdOccupied[oi];
+      const dx = o.x - sx;
+      const dz = o.z - sz;
+      if (dx * dx + dz * dz < 1.15 * 1.15) return;
+    }
+    crowdOccupied.push({ x: sx, z: sz });
+    crowdEntries.push({
+      x: sx,
+      y: sy,
+      z: sz,
+      yaw,
+      phase: (seed * 1.37) % (Math.PI * 2),
+      scale: 0.9 + ((seed * 17) % 24) / 100,
+      cheerMix: 0,
+      wasAnimated: false,
+    });
+  };
+
+  const crowdClusterCount = 20;
+  for (let cIdx = 0; cIdx < crowdClusterCount; cIdx++) {
+    const idx = resolveClearIdx((cIdx + 0.35) / crowdClusterCount, 6);
+    if (isInsideAnyTunnel(idx, 2) || isNearShortcutPortal(idx, 7)) continue;
+    const s = samples[idx];
+    const side = cIdx % 2 === 0 ? 1 : -1;
+    if ((side < 0 && leftBarrierCutout[idx] === 1) || (side > 0 && rightBarrierCutout[idx] === 1)) continue;
+    const lat = side * (barrierHalfWidth + 4.3);
+    const cx = s.point.x + s.right.x * lat;
+    const cz = s.point.z + s.right.z * lat;
+    const baseY = Math.max(s.point.y - 0.15, sampleTerrainInfo(cx, cz).height);
+    if (Math.abs(baseY - s.point.y) > 4.2) continue;
+    if (!isSidePropClear(cx, cz, idx, s.point.y, 6.0)) continue;
+    const yaw = Math.atan2(-s.right.x * side, -s.right.z * side);
+    const perCluster = 5 + (cIdx % 3);
+    for (let k = 0; k < perCluster; k++) {
+      const alongOff = (k - (perCluster - 1) * 0.5) * 1.55;
+      const depthOff = (k % 2) * 0.72 * side;
+      const px = cx + s.tangent.x * alongOff + s.right.x * depthOff;
+      const pz = cz + s.tangent.z * alongOff + s.right.z * depthOff;
+      const py = Math.max(s.point.y - 0.15, sampleTerrainInfo(px, pz).height);
+      tryPushSpectator(px, py, pz, yaw + ((k % 3) - 1) * 0.18, cIdx * 13 + k);
+    }
+  }
+
+  let crowdTorsoInst: THREE.InstancedMesh | null = null;
+  let crowdHeadInst: THREE.InstancedMesh | null = null;
+  let crowdArmInst: THREE.InstancedMesh | null = null;
+  const crowdDummy = new THREE.Object3D();
+  const crowdStats = {
+    drawCalls: 0,
+    spectatorCount: crowdEntries.length,
+    cheeringCount: 0,
+  };
+
+  if (crowdEntries.length > 0) {
+    const crowdTorsoGeo = track(new THREE.BoxGeometry(0.46, 1.04, 0.28));
+    crowdTorsoGeo.translate(0, 0.52, 0);
+    const crowdHeadGeo = track(new THREE.BoxGeometry(0.28, 0.28, 0.28));
+    crowdHeadGeo.translate(0, 1.22, 0);
+    const crowdArmGeo = track(new THREE.BoxGeometry(0.92, 0.17, 0.17));
+
+    const crowdTorsoMat = track(new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.78, metalness: 0.06 }));
+    const crowdHeadMat = track(new THREE.MeshStandardMaterial({ color: '#E2C0A4', roughness: 0.8, metalness: 0.04 }));
+    const crowdArmMat = track(
+      new THREE.MeshStandardMaterial({
+        color: '#FBBF24',
+        emissive: new THREE.Color('#F59E0B'),
+        emissiveIntensity: 0.25,
+        roughness: 0.65,
+      }),
+    );
+
+    crowdTorsoInst = new THREE.InstancedMesh(crowdTorsoGeo, crowdTorsoMat, crowdEntries.length);
+    crowdHeadInst = new THREE.InstancedMesh(crowdHeadGeo, crowdHeadMat, crowdEntries.length);
+    crowdArmInst = new THREE.InstancedMesh(crowdArmGeo, crowdArmMat, crowdEntries.length);
+
+    const shirtPalette = [
+      new THREE.Color('#F59E0B'),
+      new THREE.Color('#38BDF8'),
+      new THREE.Color('#EF4444'),
+      new THREE.Color('#10B981'),
+      new THREE.Color('#E2E8F0'),
+      new THREE.Color('#FB7185'),
+      new THREE.Color('#A855F7'),
+    ];
+
+    for (let i = 0; i < crowdEntries.length; i++) {
+      const sp = crowdEntries[i];
+      crowdDummy.position.set(sp.x, sp.y, sp.z);
+      crowdDummy.rotation.set(0, sp.yaw, 0);
+      crowdDummy.scale.setScalar(sp.scale);
+      crowdDummy.updateMatrix();
+      crowdTorsoInst.setMatrixAt(i, crowdDummy.matrix);
+      crowdHeadInst.setMatrixAt(i, crowdDummy.matrix);
+      crowdTorsoInst.setColorAt(i, shirtPalette[i % shirtPalette.length]);
+
+      crowdDummy.position.set(sp.x, sp.y + 0.82 * sp.scale, sp.z);
+      crowdDummy.rotation.set(0, sp.yaw, 0);
+      crowdDummy.updateMatrix();
+      crowdArmInst.setMatrixAt(i, crowdDummy.matrix);
+    }
+
+    crowdTorsoInst.instanceMatrix.needsUpdate = true;
+    crowdHeadInst.instanceMatrix.needsUpdate = true;
+    crowdArmInst.instanceMatrix.needsUpdate = true;
+    if (crowdTorsoInst.instanceColor) crowdTorsoInst.instanceColor.needsUpdate = true;
+    crowdTorsoInst.computeBoundingSphere();
+    crowdHeadInst.computeBoundingSphere();
+    crowdArmInst.computeBoundingSphere();
+    group.add(crowdTorsoInst, crowdHeadInst, crowdArmInst);
+    crowdStats.drawCalls = 3;
+  }
 
   // --- 14B. Oceanfront Villas, Turquoise Pool Decks, Marina Piers & Moored Yachts + Countryside "3robyat" Rural Estates ---
   const villaTex = track(createBuildingFacadeTexture(maxAnisotropy, 'villa'));
@@ -6626,6 +6811,111 @@ export function buildTrack(
     }
   }
 
+  // --- 16B. High-Altitude Ambient Sky Life (Airships & Hot-Air Balloons, Zero Road Clutter) ---
+  let maxTrackY = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i].point.y > maxTrackY) maxTrackY = samples[i].point.y;
+  }
+  const skyBaseY = Math.max(64, maxTrackY + 52);
+
+  const animAirships: {
+    group: THREE.Group;
+    orbitRadius: number;
+    baseAngle: number;
+    speed: number;
+    baseY: number;
+  }[] = [];
+  const blimpHullGeo = track(new THREE.SphereGeometry(1, 14, 10));
+  blimpHullGeo.scale(7.5, 5.2, 22);
+  const blimpFinGeo = track(new THREE.BoxGeometry(0.45, 7.2, 5.5));
+  const blimpCabinGeo = track(new THREE.BoxGeometry(2.8, 2.2, 9.5));
+  const blimpLedGeo = track(new THREE.BoxGeometry(15.2, 1.35, 16));
+  const blimpHullMat = track(new THREE.MeshStandardMaterial({ color: '#1E293B', metalness: 0.45, roughness: 0.38 }));
+  const blimpLedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#F59E0B',
+      emissive: new THREE.Color('#F59E0B'),
+      emissiveIntensity: environment === 'noon_clear' ? 1.1 : 3.2,
+    }),
+  );
+
+  for (let bIdx = 0; bIdx < 2; bIdx++) {
+    const blimp = new THREE.Group();
+    const hull = new THREE.Mesh(blimpHullGeo, blimpHullMat);
+    const led = new THREE.Mesh(blimpLedGeo, blimpLedMat);
+    led.position.set(0, -0.3, 0);
+    const cabin = new THREE.Mesh(blimpCabinGeo, steelMat);
+    cabin.position.set(0, -5.8, 1.5);
+    const vFin = new THREE.Mesh(blimpFinGeo, steelMat);
+    vFin.position.set(0, 3.2, 16.5);
+    const hFin = new THREE.Mesh(blimpFinGeo, steelMat);
+    hFin.rotation.z = Math.PI / 2;
+    hFin.position.set(0, 0, 16.5);
+    blimp.add(hull, led, cabin, vFin, hFin);
+    const orbitRadius = Math.max(180, maxTrackRad * (0.68 + bIdx * 0.24));
+    const baseAngle = bIdx * Math.PI + 0.5;
+    const baseY = skyBaseY + bIdx * 24;
+    blimp.position.set(
+      terrainCenterX + Math.cos(baseAngle) * orbitRadius,
+      baseY,
+      terrainCenterZ + Math.sin(baseAngle) * orbitRadius,
+    );
+    group.add(blimp);
+    animAirships.push({
+      group: blimp,
+      orbitRadius,
+      baseAngle,
+      speed: 0.038 + bIdx * 0.016,
+      baseY,
+    });
+  }
+
+  const animBalloons: { group: THREE.Group; baseX: number; baseY: number; baseZ: number; phase: number }[] = [];
+  const balloonEnvGeo = track(new THREE.SphereGeometry(5.2, 10, 8));
+  balloonEnvGeo.scale(1, 1.25, 1);
+  const balloonBasketGeo = track(new THREE.BoxGeometry(2.1, 1.6, 2.1));
+  const balloonPalette = ['#EF4444', '#06B6D4', '#F59E0B'];
+  for (let k = 0; k < 3; k++) {
+    const bMat = track(
+      new THREE.MeshStandardMaterial({
+        color: balloonPalette[k % balloonPalette.length],
+        emissive: new THREE.Color(balloonPalette[k % balloonPalette.length]),
+        emissiveIntensity: environment === 'midnight_neon' ? 0.85 : 0.22,
+        roughness: 0.6,
+      }),
+    );
+    const bGroup = new THREE.Group();
+    const envMesh = new THREE.Mesh(balloonEnvGeo, bMat);
+    const basket = new THREE.Mesh(balloonBasketGeo, concreteStructMat);
+    basket.position.set(0, -8.2, 0);
+    bGroup.add(envMesh, basket);
+    const ang = (k / 3) * Math.PI * 2 + 0.85;
+    const rad = maxTrackRad + 125 + k * 42;
+    const bx = terrainCenterX + Math.cos(ang) * rad;
+    const bz = terrainCenterZ + Math.sin(ang) * rad;
+    const by = skyBaseY - 12 + k * 14;
+    bGroup.position.set(bx, by, bz);
+    group.add(bGroup);
+    animBalloons.push({ group: bGroup, baseX: bx, baseY: by, baseZ: bz, phase: k * 2.1 });
+  }
+
+  const baseLampGlow = lampGlowScale;
+  const baseArchGlow = archNeonMat.emissiveIntensity;
+  const baseGsGlow = gsFloodMat.emissiveIntensity;
+
+  const setAtmosphereLighting = (darknessFactor: number, roadWetness: number, rainIntensity: number) => {
+    const nightOrRain = Math.max(
+      0,
+      Math.min(1, darknessFactor * 0.92 + Math.max(rainIntensity, roadWetness * 0.7) * 0.42),
+    );
+    lampMat.emissiveIntensity = THREE.MathUtils.lerp(Math.min(0.65, baseLampGlow), Math.max(4.4, baseLampGlow + 1.2), nightOrRain);
+    haloMat.opacity = THREE.MathUtils.lerp(0.08, 0.72, nightOrRain);
+    poolMat.opacity = THREE.MathUtils.lerp(0.07, 0.92, nightOrRain);
+    archNeonMat.emissiveIntensity = THREE.MathUtils.lerp(Math.min(0.95, baseArchGlow), Math.max(4.2, baseArchGlow + 0.7), nightOrRain);
+    gsFloodMat.emissiveIntensity = THREE.MathUtils.lerp(Math.min(0.65, baseGsGlow), Math.max(3.9, baseGsGlow + 0.6), nightOrRain);
+    blimpLedMat.emissiveIntensity = THREE.MathUtils.lerp(0.9, 3.8, nightOrRain);
+  };
+
   // --- Analytical Track Query (supports multi-level upper/lower bridge deck disambiguation via currentY) ---
   const getClosestTrackInfo = (x: number, z: number, hintIndex?: number, currentY?: number) => {
     let bestIdx = 0;
@@ -6803,10 +7093,81 @@ export function buildTrack(
     return found ? pooledScHit : null;
   };
 
-  const updateAnimations = (timeSec: number, countdownInt: number, introActive: boolean) => {
+  const updateAnimations = (
+    timeSec: number,
+    countdownInt: number,
+    introActive: boolean,
+    playerX?: number,
+    playerZ?: number,
+  ) => {
     for (let i = 0; i < animTurbines.length; i++) {
       animTurbines[i].rotation.z = timeSec * (0.95 + (i % 3) * 0.18) + i * 0.6;
     }
+    for (let i = 0; i < animCranes.length; i++) {
+      const ac = animCranes[i];
+      ac.group.rotation.y = ac.baseRotY + Math.sin(timeSec * 0.14 + ac.phase) * 0.16;
+    }
+    for (let i = 0; i < animAirships.length; i++) {
+      const as = animAirships[i];
+      const ang = as.baseAngle + timeSec * as.speed;
+      const nx = terrainCenterX + Math.cos(ang) * as.orbitRadius;
+      const nz = terrainCenterZ + Math.sin(ang) * as.orbitRadius;
+      as.group.position.set(nx, as.baseY + Math.sin(timeSec * 0.55 + i * 1.7) * 2.8, nz);
+      as.group.rotation.y = -ang;
+    }
+    for (let i = 0; i < animBalloons.length; i++) {
+      const ab = animBalloons[i];
+      ab.group.position.set(
+        ab.baseX + Math.sin(timeSec * 0.18 + ab.phase) * 14,
+        ab.baseY + Math.sin(timeSec * 0.65 + ab.phase) * 4.2,
+        ab.baseZ + Math.cos(timeSec * 0.15 + ab.phase) * 14,
+      );
+      ab.group.rotation.y = timeSec * 0.12 + ab.phase;
+    }
+
+    if (crowdTorsoInst && crowdHeadInst && crowdArmInst && crowdEntries.length > 0) {
+      let anyUpdated = false;
+      let cheeringCount = 0;
+      const hasPlayer = playerX !== undefined && playerZ !== undefined;
+      for (let i = 0; i < crowdEntries.length; i++) {
+        const sp = crowdEntries[i];
+        let inCheerRange = false;
+        if (hasPlayer) {
+          const dx = sp.x - playerX!;
+          const dz = sp.z - playerZ!;
+          inCheerRange = dx * dx + dz * dz < 72 * 72;
+        }
+        const targetMix = inCheerRange ? 1 : 0;
+        sp.cheerMix += (targetMix - sp.cheerMix) * 0.18;
+        if (sp.cheerMix > 0.25) cheeringCount++;
+
+        const activeMotion = sp.cheerMix > 0.02 || inCheerRange;
+        if (activeMotion || sp.wasAnimated) {
+          anyUpdated = true;
+          sp.wasAnimated = activeMotion;
+          const jump = sp.cheerMix * Math.abs(Math.sin(timeSec * 8.4 + sp.phase)) * 0.42;
+          const sway = Math.sin(timeSec * 2.1 + sp.phase) * 0.045;
+          crowdDummy.position.set(sp.x, sp.y + jump, sp.z);
+          crowdDummy.rotation.set(0, sp.yaw + sway, 0);
+          crowdDummy.scale.setScalar(sp.scale);
+          crowdDummy.updateMatrix();
+          crowdTorsoInst.setMatrixAt(i, crowdDummy.matrix);
+          crowdHeadInst.setMatrixAt(i, crowdDummy.matrix);
+
+          crowdDummy.position.set(sp.x, sp.y + (0.82 + sp.cheerMix * 0.54) * sp.scale + jump * 1.15, sp.z);
+          crowdDummy.rotation.set(0, sp.yaw + sway, sp.cheerMix * Math.sin(timeSec * 12.2 + sp.phase) * 0.44);
+          crowdDummy.updateMatrix();
+          crowdArmInst.setMatrixAt(i, crowdDummy.matrix);
+        }
+      }
+      crowdStats.cheeringCount = cheeringCount;
+      if (anyUpdated) {
+        crowdTorsoInst.instanceMatrix.needsUpdate = true;
+        crowdHeadInst.instanceMatrix.needsUpdate = true;
+        crowdArmInst.instanceMatrix.needsUpdate = true;
+      }
+    }
+
     if (lighthouseBeacon) {
       lighthouseBeacon.rotation.y = timeSec * 0.85;
     }
@@ -6850,6 +7211,7 @@ export function buildTrack(
     speedTraps,
     pursuitBreakers,
     cooldownZones,
+    serviceBays,
     ramps,
     smashables,
     tollbooths,
@@ -6857,8 +7219,10 @@ export function buildTrack(
     obstacles,
     tunnelRanges: tunnelConfigs.map((tc) => ({ startIdx: tc.startIdx, endIdx: tc.startIdx + tc.len })),
     minimapPath,
+    crowdStats,
     getClosestTrackInfo,
     queryShortcut,
+    setAtmosphereLighting,
     updateAnimations,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };

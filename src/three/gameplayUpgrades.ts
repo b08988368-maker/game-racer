@@ -1,5 +1,6 @@
 import type { EaTraxEntry } from '../audio/musicEngine';
-import type { CarSpec, EngineSoundProfile, TrackDifficulty } from '../types/game';
+import type { CarSpec, EngineSoundProfile, RaceMode, TrackDifficulty } from '../types/game';
+import { computeDriftCashBonus, type DriftStyleRank } from './driftScoring';
 
 export interface RampLaunchInput {
   forwardSpeedMs: number;
@@ -689,7 +690,7 @@ export function stepMenuDynoRun(
 }
 
 export interface RaceRewardInput {
-  mode: 'circuit' | 'sprint' | 'knockout' | 'tollbooth' | 'speedtrap' | 'blacklist' | 'pursuit' | 'freeroam';
+  mode: RaceMode;
   difficulty: 'Easy' | 'Medium' | 'Hard' | 'Expert';
   won: boolean;
   busted: boolean;
@@ -704,6 +705,10 @@ export interface RaceRewardInput {
   roadblocksBreached: number;
   tollboothCheckpoint: number;
   tollboothTimeLeftMs: number;
+  driftBankedScore?: number;
+  driftTargetScore?: number;
+  driftRank?: DriftStyleRank;
+  driftImpactsShredded?: number;
   rivalCashReward?: number;
   rivalBountyReward?: number;
   missionCompleted?: boolean;
@@ -719,6 +724,7 @@ export interface RaceRewardBreakdown {
   difficultyBonusCash: number;
   heatBonusCash: number;
   prestigeBonusCash: number;
+  driftCleanBonusCash?: number;
 }
 
 const DIFFICULTY_REWARD_MULT: Record<RaceRewardInput['difficulty'], number> = {
@@ -751,10 +757,21 @@ export function computeRaceRewards(input: RaceRewardInput): RaceRewardBreakdown 
   }
 
   let baseCash = 0;
+  let driftCleanBonusCash = 0;
   if (input.knockedOut) {
     baseCash = input.position <= 3 ? 2800 : 1400;
   } else if (input.tollboothExpired) {
     baseCash = input.tollboothCheckpoint * 1100;
+  } else if (input.mode === 'drift') {
+    const driftCash = computeDriftCashBonus(
+      input.driftBankedScore ?? 0,
+      input.driftTargetScore ?? 10000,
+      input.driftRank ?? 'Rookie',
+      input.driftImpactsShredded ?? 0,
+      input.won,
+    );
+    baseCash = driftCash.totalCash;
+    driftCleanBonusCash = driftCash.cleanRunBonusCash;
   } else if (input.mode === 'tollbooth') {
     baseCash = 20000 + Math.round(input.tollboothTimeLeftMs * 0.22);
   } else if (input.mode === 'speedtrap') {
@@ -793,7 +810,7 @@ export function computeRaceRewards(input: RaceRewardInput): RaceRewardBreakdown 
     input.won && input.rivalBountyReward
       ? input.rivalBountyReward
       : input.won
-        ? input.mode === 'knockout' || input.mode === 'tollbooth' || input.mode === 'speedtrap'
+        ? input.mode === 'knockout' || input.mode === 'tollbooth' || input.mode === 'speedtrap' || input.mode === 'drift'
           ? 4500
           : 3000
         : 900;
@@ -809,6 +826,7 @@ export function computeRaceRewards(input: RaceRewardInput): RaceRewardBreakdown 
     difficultyBonusCash,
     heatBonusCash,
     prestigeBonusCash,
+    driftCleanBonusCash,
   };
 }
 

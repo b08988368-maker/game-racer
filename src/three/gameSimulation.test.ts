@@ -24,15 +24,24 @@ import {
 } from '../config/aiConfig';
 import {
   AIR_GRAVITY_MPS2,
+  computeBrakeFrictionFactor,
   FIXED_PHYSICS_DT,
   HANDLING_PRESETS,
+  mapUnifiedDrivingIntent,
   MAX_FRAME_DELTA_SEC,
   MAX_PHYSICS_SUBSTEPS,
+  SURFACE_MODIFIERS,
+  SurfaceType,
 } from '../config/physicsConfig';
 import {
+  CHOPPER_SWEEP_LOCK_WINDOW_SEC,
+  CHOPPER_SWEEP_PERIOD_SEC,
   HEAT_POLICE_SPECS,
+  MAX_ACTIVE_POLICE_UNITS,
   POLICE_COOLDOWN_EVADE_BASE_RATE,
   POLICE_LOS_BREAK_GRACE_SEC,
+  RAM_BAR_SPEED_RETENTION,
+  RAM_BAR_TAKEDOWN_MULT,
 } from '../config/policeConfig';
 import {
   CAMERA_MODE_ORDER,
@@ -52,6 +61,12 @@ import {
   stepFramePacer,
 } from './framePacing';
 import { NitrousTrailCore } from './nitrousTrail';
+import {
+  evaluateWeatherAndTime,
+  formatClockAndPhase,
+  getInitialTimePhaseForEnv,
+  WeatherSnapshot,
+} from '../config/weatherConfig';
 import type { GarageCarConfig } from '../types/game';
 import {
   BLACKLIST_RIVALS,
@@ -65,6 +80,7 @@ import {
   MAX_UPGRADE_LEVEL,
   NFS_MISSIONS,
   normalizeCarConfig,
+  resolveMissionRaceMode,
   TOTAL_BLACKLIST_RANKS,
   TRACKS,
 } from '../data/gameData';
@@ -84,6 +100,24 @@ import {
   getTrackRoadHalfWidth,
 } from './trackBuilder';
 import { buildCarMesh, resolveCarUpgradeVisualStage } from './carBuilder';
+import {
+  applyImpactToDamageState,
+  computeDamagePhysicsModifiers,
+  computeDamageSummaryPercent,
+  createVehicleDamageState,
+  getPrimaryDamageWarning,
+  repairDamageGradually,
+  stepDamageThermalAndEffects,
+} from './damageModel';
+import {
+  computeDriftCashBonus,
+  createDriftChainState,
+  getDriftMissionTargetScore,
+  resolveDriftStyleRank,
+  shredDriftChain,
+  stepDriftChain,
+} from './driftScoring';
+import { buildGhostCarMesh } from './ghostAndRewind';
 import { computeOutroDirective } from './outroDirector';
 import {
   createVehicleDynamicsState,
@@ -2843,13 +2877,13 @@ test('Test #47: Camera chase distances pull back cleanly and POV presets clear c
     'Chase camera presets must preserve Wide > Standard > Close distance hierarchy',
   );
 
-  // First-person POV modes stay clear of opaque cabin/windshield geometry
-  assert.equal(CAMERA_MODE_SPECS.pov.isFirstPerson, true);
-  assert.ok(CAMERA_MODE_SPECS.pov.mountY >= 1.44, 'Driver POV must clear car roof height');
-  assert.ok(CAMERA_MODE_SPECS.hood.mountAhead >= 1.25, 'Hood cam must sit ahead of windshield slope');
+  // First-person Bonnet & Bumper modes stay clear of opaque cabin/windshield geometry (zero cockpit view)
+  assert.equal((CAMERA_MODE_ORDER as string[]).includes('pov'), false, 'Cockpit/POV camera must not exist');
+  assert.equal(CAMERA_MODE_SPECS.hood.isFirstPerson, true);
+  assert.ok(CAMERA_MODE_SPECS.hood.mountAhead >= 1.25, 'Bonnet cam must sit ahead of windshield slope');
   assert.ok(CAMERA_MODE_SPECS.bumper.mountAhead >= 2.35, 'Bumper cam must sit clear of front nose');
 
-  // Cycling visits all 6 POVs cleanly and normalizes unknown values
+  // Cycling visits all 5 chase/bonnet/bumper cameras cleanly and migrates legacy 'pov' -> 'hood'
   const visited = new Set<string>();
   let cursor = getDefaultDriverSettings(false).cameraMode;
   assert.equal(cursor, 'chase_far');
@@ -2859,7 +2893,7 @@ test('Test #47: Camera chase distances pull back cleanly and POV presets clear c
   }
   assert.equal(visited.size, CAMERA_MODE_ORDER.length);
   assert.equal(cursor, 'chase_far');
-  assert.equal(normalizeCameraMode('pov'), 'pov');
+  assert.equal(normalizeCameraMode('pov'), 'hood');
   assert.equal(normalizeCameraMode('chase_wide'), 'chase_wide');
   assert.equal(normalizeCameraMode('invalid_mode'), 'chase_far');
 });
@@ -3129,5 +3163,688 @@ test('Test #52: Hard & Expert rules strictly penalize wall-riding/damage, cut fr
   const defSettings = getDefaultDriverSettings(false);
   assert.equal(defSettings.difficultyMode, 'auto');
 });
+
+test('Test #53 (Phase 1): Minimal assists, 7-surface penalties, unified input curve, threshold > panic braking, and Heat 1-5 pursuit fairness', () => {
+  // 1. Minimal assists only: Racing Line + ABS across all presets
+  for (const preset of Object.values(HANDLING_PRESETS)) {
+    const keys = Object.keys(preset.defaultAssists).sort();
+    assert.deepEqual(keys, ['abs', 'racingLine']);
+  }
+
+  // 2. All 7 surfaces exist and leaving dry asphalt costs grip & adds rolling drag
+  const surfaces: SurfaceType[] = ['asphalt', 'wet_asphalt', 'gravel', 'grass', 'dirt', 'mud', 'sand'];
+  const dry = SURFACE_MODIFIERS.asphalt;
+  for (const s of surfaces) {
+    const spec = SURFACE_MODIFIERS[s];
+    assert.ok(spec, `Missing surface ${s}`);
+    if (s !== 'asphalt') {
+      assert.ok(spec.gripMultiplier < dry.gripMultiplier, `${s} must have lower grip than asphalt`);
+      assert.ok(spec.rollingResistance > dry.rollingResistance, `${s} must cost more rolling drag than asphalt`);
+    }
+  }
+
+  // 3. Single shared input-intent curve is symmetric, bounded, and smooth
+  const fullLeft = mapUnifiedDrivingIntent(1, 1, 0);
+  const fullRight = mapUnifiedDrivingIntent(-1, 1, 0);
+  const halfSteer = mapUnifiedDrivingIntent(0.5, 0.5, 0.5);
+  assert.equal(fullLeft.steer, 1);
+  assert.equal(fullRight.steer, -1);
+  assert.ok(Math.abs(halfSteer.steer) < 0.5 && halfSteer.steer > 0.35);
+  assert.ok(halfSteer.throttle > 0.4 && halfSteer.brake > 0.4);
+
+  // 4. Threshold braking stops shorter than panic lockup braking without ABS
+  const thFactor = computeBrakeFrictionFactor(0.80, false, 0);
+  const panicFactor = computeBrakeFrictionFactor(1.0, false, 0);
+  const absFactor = computeBrakeFrictionFactor(1.0, true, 0);
+  assert.equal(thFactor.locked, false);
+  assert.equal(panicFactor.locked, true);
+  assert.equal(absFactor.locked, false);
+  assert.ok(thFactor.frictionMult > panicFactor.frictionMult);
+
+  const simulateStoppingDistance = (brakeAxis: number, absEnabled: boolean): number => {
+    const dyn = createVehicleDynamicsState();
+    let speed = 55; // ~198 km/h
+    let dist = 0;
+    const out: VehicleStepOutput = {
+      forwardSpeed: speed,
+      lateralSpeed: 0,
+      yawRate: 0,
+      heaveOffset: 0,
+      targetPitch: 0,
+      targetRoll: 0,
+      wheelspinIntensity: 0,
+      surface: 'asphalt',
+      absActive: false,
+      tcsActive: false,
+    };
+    for (let i = 0; i < 600 && speed > 0.5; i++) {
+      const inp = makeBaseStepInput({
+        forwardSpeed: speed,
+        throttleInput: false,
+        brakeInput: true,
+        throttleAxis: 0,
+        brakeAxis,
+        assists: { abs: absEnabled, racingLine: false },
+      });
+      stepVehiclePhysics(dyn, inp, out);
+      speed = out.forwardSpeed;
+      dist += Math.max(0, speed) * FIXED_PHYSICS_DT;
+    }
+    return dist;
+  };
+  const thresholdDist = simulateStoppingDistance(0.80, false);
+  const panicDist = simulateStoppingDistance(1.0, false);
+  const absDist = simulateStoppingDistance(1.0, true);
+  assert.ok(
+    thresholdDist < panicDist - 5.0,
+    `Threshold braking (${thresholdDist.toFixed(1)}m) must stop faster than panic lockup (${panicDist.toFixed(1)}m)`,
+  );
+  assert.ok(
+    absDist < panicDist - 2.0,
+    `ABS (${absDist.toFixed(1)}m) must outperform locked panic braking (${panicDist.toFixed(1)}m)`,
+  );
+
+  // 5. Heat 1-5 escalation, Ram Bar advantage, chopper sweep escape window, 8-cop cap, and zero cash bust fine
+  assert.equal(MAX_ACTIVE_POLICE_UNITS, 8);
+  for (let h = 1; h <= 5; h++) {
+    const spec = HEAT_POLICE_SPECS[h];
+    assert.ok(spec.desiredUnitsMax <= MAX_ACTIVE_POLICE_UNITS);
+    if (h > 1) {
+      assert.ok(spec.topSpeedKmh > HEAT_POLICE_SPECS[h - 1].topSpeedKmh);
+      assert.ok(spec.pitAggression > HEAT_POLICE_SPECS[h - 1].pitAggression);
+    }
+  }
+  assert.ok(RAM_BAR_TAKEDOWN_MULT < 1 && RAM_BAR_SPEED_RETENTION > 0.88);
+  assert.ok(CHOPPER_SWEEP_LOCK_WINDOW_SEC < CHOPPER_SWEEP_PERIOD_SEC, 'Heat 4-5 chopper must leave periodic escape sweep gap');
+
+  // Every track offers >= 2 escape tools (cooldown zones + pursuit breakers)
+  const prevDoc53 = (globalThis as { document?: unknown }).document;
+  const noop53 = () => {};
+  const fakeCtx53 = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop53 }),
+      createRadialGradient: () => ({ addColorStop: noop53 }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop53; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx53, toDataURL: () => '' }),
+  };
+  try {
+    for (const tr of TRACKS) {
+      const built = buildTrack(tr.id, 1, 'golden_dusk');
+      const escapeTools = built.cooldownZones.length + built.pursuitBreakers.length;
+      assert.ok(built.cooldownZones.length >= 2 && escapeTools >= 4, `Track ${tr.id} must have >=2 cooldown zones & breakers`);
+      built.dispose();
+    }
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc53;
+  }
+
+  // Busted = hard fail with zero cash fine deducted
+  const bustedReward = computeRaceRewards({
+    mode: 'pursuit',
+    difficulty: 'Hard',
+    won: false,
+    busted: true,
+    knockedOut: false,
+    tollboothExpired: false,
+    position: 1,
+    carTier: 2,
+    carPrice: 45000,
+    sessionBounty: 12000,
+    highestHeat: 4,
+    copsTakedowns: 3,
+    roadblocksBreached: 1,
+    tollboothCheckpoint: 0,
+    tollboothTimeLeftMs: 0,
+  });
+  assert.equal(bustedReward.cashEarned, 0);
+});
+
+test('Test #54 (Phase 2): Destruction 2.0 6-system physics impact, radiator boilover, gradual service-bay repair & HUD warnings', () => {
+  const { tuning } = HANDLING_PRESETS.balanced;
+  const runBrakeStopDist = (brakeMult: number) => {
+    const dyn = createVehicleDynamicsState();
+    let v = 50;
+    let dist = 0;
+    const out: VehicleStepOutput = {
+      forwardSpeed: v,
+      lateralSpeed: 0,
+      yawRate: 0,
+      heaveOffset: 0,
+      targetPitch: 0,
+      targetRoll: 0,
+      wheelspinIntensity: 0,
+      surface: 'asphalt',
+      absActive: false,
+      tcsActive: false,
+    };
+    const inp: VehicleStepInput = {
+      dt: 1 / 60,
+      rawDt: 1 / 60,
+      forwardSpeed: v,
+      lateralSpeed: 0,
+      steerAngle: 0,
+      rawSteerInput: 0,
+      throttleInput: false,
+      brakeInput: true,
+      handbrakeInput: false,
+      throttleAxis: 0,
+      brakeAxis: 0.82,
+      nosActive: false,
+      driftBoostActive: false,
+      drafting: false,
+      airborne: false,
+      spikedTimer: 0,
+      isSpeedbreaker: false,
+      baseMaxMs: 80,
+      maxForwardMs: 85,
+      accelStat: 75,
+      handlingStat: 75,
+      bodyStyle: 'coupe',
+      upcomingTurnSeverity: 0,
+      lateralOffset: 0,
+      roadHalfWidth: 11,
+      inShortcut: false,
+      shortcutLateral: 0,
+      shortcutHalfWidth: 5,
+      environment: 'noon_clear',
+      trackId: 'rockport_loop',
+      brakeEfficiencyMult: brakeMult,
+      tuning,
+      assists: { abs: true, racingLine: false },
+    };
+    for (let s = 0; s < 300 && v > 0.5; s++) {
+      inp.forwardSpeed = v;
+      stepVehiclePhysics(dyn, inp, out);
+      v = out.forwardSpeed;
+      dist += Math.max(0, v) / 60;
+    }
+    return dist;
+  };
+
+  // 1. Engine, Steering, Brakes, Radiator, Tyres, Body all produce distinct measurable consequences
+  const cleanState = createVehicleDamageState();
+  const cleanMods = computeDamagePhysicsModifiers(cleanState, 1.0, 45);
+  assert.equal(cleanMods.summaryPercent, 0);
+  assert.equal(cleanMods.accelMult, 1);
+  assert.equal(cleanMods.brakeMult, 1);
+  assert.equal(cleanMods.tyreWobbleRad, 0);
+  assert.equal(cleanMods.aeroDragMult, 1);
+
+  const engDmg = createVehicleDamageState();
+  engDmg.engine = 0.75;
+  const engMods = computeDamagePhysicsModifiers(engDmg, 1.0, 45);
+  assert.ok(engMods.accelMult < 0.76 && engMods.topSpeedMult < 0.88, 'Damaged engine must cut accel & top speed');
+
+  const steerDmg = createVehicleDamageState();
+  steerDmg.steering = 0.75;
+  steerDmg.pullSign = -1;
+  const steerMods = computeDamagePhysicsModifiers(steerDmg, 1.0, 45);
+  assert.ok(steerMods.alignmentPullRad < -0.04 && steerMods.steerAuthorityMult < 0.80, 'Steering damage must pull & reduce authority');
+
+  const brakeDmg = createVehicleDamageState();
+  brakeDmg.brakes = 0.80;
+  const brakeMods = computeDamagePhysicsModifiers(brakeDmg, 1.0, 45);
+  assert.ok(brakeMods.brakeMult < 0.68, 'Damaged brakes must cut brakeMult');
+  assert.ok(runBrakeStopDist(brakeMods.brakeMult) > runBrakeStopDist(1.0) + 12, 'Damaged brakes must measurably lengthen stopping distance');
+
+  const tyreDmg = createVehicleDamageState();
+  tyreDmg.tyres = 0.85;
+  const tyreModsA = computeDamagePhysicsModifiers(tyreDmg, 0.05, 50);
+  const tyreModsB = computeDamagePhysicsModifiers(tyreDmg, 0.21, 50);
+  assert.ok(tyreModsA.lateralGripMult < 0.75, 'Shredded tyres must cut lateral grip');
+  assert.ok(Math.abs(tyreModsA.tyreWobbleRad - tyreModsB.tyreWobbleRad) > 0.02, 'Shredded tyres must inject speed wobble');
+
+  const bodyDmg = createVehicleDamageState();
+  bodyDmg.body = 0.80;
+  const bodyMods = computeDamagePhysicsModifiers(bodyDmg, 1.0, 50);
+  assert.ok(bodyMods.aeroDragMult > 1.35, 'Body damage must raise aero drag');
+
+  // 2. Radiator damage causes coolant boilover under sustained throttle + NOS & drops power
+  const radDmg = createVehicleDamageState();
+  applyImpactToDamageState(radDmg, 0.1, 0.85, 0.7, false);
+  assert.ok(radDmg.radiator > 0.5 && radDmg.engine > 0.4, 'Front collision must damage radiator & engine');
+  for (let i = 0; i < 60 * 10; i++) {
+    stepDamageThermalAndEffects(radDmg, {
+      dt: 1 / 60,
+      throttleAxis: 1,
+      nosActive: true,
+      brakeAxis: 0,
+      speedMps: 55,
+      inServiceBay: false,
+    });
+  }
+  const radMods = computeDamagePhysicsModifiers(radDmg, 10, 55);
+  assert.ok(radMods.overheatActive && radDmg.coolantTemp >= 0.82, 'Damaged radiator must overheat under NOS load');
+  const radWarn = getPrimaryDamageWarning(radDmg);
+  assert.ok(radWarn && /radiator|hot|boil/i.test(radWarn.headline), 'HUD warning must explain failing radiator/overheat in plain language');
+
+  // 3. Gradual service bay repair (NOT instant mid-race fix)
+  const beforePct = computeDamageSummaryPercent(radDmg);
+  const oneTick = repairDamageGradually(radDmg, 1 / 60, 'service_bay');
+  assert.ok(oneTick.repairedAny && !oneTick.fullyRepaired, 'Single frame in service bay must not instantly fix car');
+  for (let i = 0; i < 60 * 6; i++) {
+    repairDamageGradually(radDmg, 1 / 60, 'service_bay');
+  }
+  const afterPct = computeDamageSummaryPercent(radDmg);
+  assert.ok(afterPct < beforePct && afterPct === 0 && radDmg.coolantTemp < 0.4, 'Sustained service bay stay must fully restore & cool car');
+
+  // 4. Every track provides >= 2 drivable service bays cleanly
+  const prevDoc54 = (globalThis as { document?: unknown }).document;
+  const noop54 = () => {};
+  const fakeCtx54 = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop54 }),
+      createRadialGradient: () => ({ addColorStop: noop54 }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop54; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx54, toDataURL: () => '' }),
+  };
+  try {
+    for (const tr of TRACKS) {
+      const built = buildTrack(tr.id, 1, 'noon_clear');
+      assert.ok(built.serviceBays.length >= 2, `Track ${tr.id} must have >=2 service bays`);
+      built.dispose();
+    }
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc54;
+  }
+});
+
+test('Test #55 (Phase 3): Every buyable car has a unique 3D silhouette, upgrade trade-offs are measurable & painter propagates to replay', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const fakeCtx = {
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    fillRect: () => {},
+    clearRect: () => {},
+    fillText: () => {},
+    measureText: () => ({ width: 20 }),
+    beginPath: () => {},
+    arc: () => {},
+    fill: () => {},
+    stroke: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    closePath: () => {},
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    font: '12px sans-serif',
+    textAlign: 'center',
+  };
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 128, height: 128, getContext: () => fakeCtx }),
+  };
+
+  try {
+    const shadowTex = new THREE.Texture();
+    const buyableCars = CARS.filter((c) => !c.bossOnly);
+    assert.ok(buyableCars.length >= 13, 'Dealership must feature 13+ buyable street cars');
+
+    // 1. Every single buyable car builds a distinct 3D mesh signature (no duplicate/recolor silhouettes)
+    const signatures = new Set<string>();
+    for (const spec of buyableCars) {
+      const built = buildCarMesh({
+        spec,
+        paintHex: spec.defaultPaint,
+        livery: 'clean',
+        rimStyle: 'chrome',
+        shadowTexture: shadowTex,
+        maxAnisotropy: 1,
+        isSoftwareGl: false,
+        upgradeLevels: { engineLevel: 1, turboLevel: 1, nitrousLevel: 1, tiresLevel: 1 },
+      });
+      let totalVerts = 0;
+      const box = new THREE.Box3();
+      built.bodyGroup.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          totalVerts += m.geometry.attributes.position?.count ?? 0;
+          m.geometry.computeBoundingBox();
+          if (m.geometry.boundingBox) box.union(m.geometry.boundingBox);
+        }
+      });
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const sig = `${Math.round(totalVerts)}_${size.x.toFixed(2)}_${size.y.toFixed(2)}_${size.z.toFixed(2)}`;
+      assert.ok(!signatures.has(sig), `Duplicate 3D silhouette detected for buyable car ${spec.id} (${sig})`);
+      signatures.add(sig);
+      built.dispose();
+    }
+    assert.equal(signatures.size, buyableCars.length);
+
+    // 2. Every upgrade stage brings measurable trade-offs (power vs weight vs grip vs cooling)
+    const s15 = buyableCars.find((c) => c.id === 'silvia_s15')!;
+    const stockCfg = getDefaultCarConfig(s15.id);
+    const stockStats = computeEffectiveStats(s15, stockCfg);
+
+    const powerBuild = computeEffectiveStats(s15, { ...stockCfg, engineLevel: 5, turboLevel: 5 });
+    assert.ok(powerBuild.topSpeedKmh > stockStats.topSpeedKmh + 60, 'Engine/Turbo must add significant top speed');
+    assert.ok(powerBuild.weightKg > stockStats.weightKg + 100, 'Engine/Turbo upgrades must add real mass (weight trade-off)');
+    assert.ok(powerBuild.coolingRating < stockStats.coolingRating - 20, 'Heavy power upgrades must tax cooling rating');
+
+    const gripBuild = computeEffectiveStats(s15, { ...stockCfg, tiresLevel: 5 });
+    assert.ok(gripBuild.gripRating > stockStats.gripRating + 20, 'Tires upgrade must measurably raise grip');
+    assert.ok(gripBuild.topSpeedKmh < stockStats.topSpeedKmh, 'High-downforce tires must introduce slight aero top-speed drag trade-off');
+    assert.ok(gripBuild.aeroDragTradeoff > 1.1, 'Tires aero stage must increase aeroDragTradeoff');
+
+    const coolerBuild = computeEffectiveStats(s15, { ...stockCfg, engineLevel: 5, turboLevel: 5, nitrousLevel: 5 });
+    assert.ok(coolerBuild.coolingRating > powerBuild.coolingRating + 15, 'Nitrous + Cooler kit must restore cooling headroom');
+
+    // 3. Garage painter & aero modifications reflect cleanly on both race cars and ghost replay cars
+    const customPaintCfg = normalizeCarConfig(
+      {
+        carId: s15.id,
+        paintHex: '#A855F7',
+        paintFinish: 'matte',
+        livery: 'drift_camo',
+        bodyKit: 'gt_race',
+        spoilerStyle: 'chassis_mount',
+        rimDesign: 'turbofan',
+        underglowHex: '#22D3EE',
+        stanceHeight: -1,
+        camberDeg: 4,
+      },
+      s15.id,
+    );
+    const ghostCustom = buildGhostCarMesh(s15, shadowTex, 1, false, customPaintCfg);
+    const ghostStock = buildGhostCarMesh(s15, shadowTex, 1, false, stockCfg);
+    let customVerts = 0;
+    let stockVerts = 0;
+    ghostCustom.bodyGroup.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) customVerts += (o as THREE.Mesh).geometry.attributes.position?.count ?? 0;
+    });
+    ghostStock.bodyGroup.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) stockVerts += (o as THREE.Mesh).geometry.attributes.position?.count ?? 0;
+    });
+    assert.equal(ghostCustom.paintHex, '#A855F7');
+    assert.notEqual(customVerts, stockVerts, 'Custom bodykit/wing painter changes must visibly modify ghost replay geometry');
+    ghostCustom.dispose();
+    ghostStock.dispose();
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('56. Phase 4 Drift career 2.0: clean banking vs impact shred, ranks, mission routing 7k->24k, clean vs messy payouts', () => {
+  // 1. Chain banking & safe banked score under impact shredding
+  const chain = createDriftChainState(14000, 110000);
+  assert.equal(chain.rank, 'Rookie');
+  assert.equal(chain.bankedScore, 0);
+
+  // Slide cleanly for 3.2 seconds -> builds open atRiskScore & multiplier > 1
+  for (let i = 0; i < 32; i++) {
+    stepDriftChain(chain, {
+      isDrifting: true,
+      forwardSpeedMs: 36,
+      lateralSpeedMs: 9.5,
+      dt: 0.1,
+    });
+  }
+  assert.ok(chain.atRiskScore > 3000, `Expected substantial open at-risk drift chain, got ${chain.atRiskScore}`);
+  assert.ok(chain.multiplier >= 2.0, `Expected multiplier climb >= 2.0, got ${chain.multiplier}`);
+  assert.equal(chain.bankedScore, 0, 'Unbanked open points must remain at risk until clean exit');
+
+  // Straighten out cleanly past transition grace -> banks safely into bankedScore
+  let bankedEvent = 0;
+  for (let i = 0; i < 16; i++) {
+    const res = stepDriftChain(chain, {
+      isDrifting: false,
+      forwardSpeedMs: 38,
+      lateralSpeedMs: 0.5,
+      dt: 0.1,
+    });
+    bankedEvent += res.bankedThisTick;
+  }
+  assert.ok(bankedEvent > 3000);
+  const safeBankedAfterFirstChain = chain.bankedScore;
+  assert.equal(safeBankedAfterFirstChain, bankedEvent);
+  assert.equal(chain.atRiskScore, 0);
+  assert.equal(chain.cleanBankedChains, 1);
+
+  // Start second drift chain, then crash -> atRiskScore is shredded while safeBankedAfterFirstChain stays intact
+  for (let i = 0; i < 20; i++) {
+    stepDriftChain(chain, {
+      isDrifting: true,
+      forwardSpeedMs: 34,
+      lateralSpeedMs: 8.8,
+      dt: 0.1,
+    });
+  }
+  const beforeImpactRisk = chain.atRiskScore;
+  assert.ok(beforeImpactRisk > 1500);
+  const shred = shredDriftChain(chain);
+  assert.ok(shred.lostPoints >= beforeImpactRisk - 1);
+  assert.equal(chain.atRiskScore, 0, 'Impact must shred open at-risk chain to 0');
+  assert.equal(chain.multiplier, 1, 'Impact must reset combo multiplier to 1');
+  assert.equal(chain.impactsShredded, 1);
+  assert.equal(chain.bankedScore, safeBankedAfterFirstChain, 'Already-banked score must remain 100% safe on impact');
+
+  // 2. Style rank ladder progression Rookie -> Hustler -> Runner -> Ace -> Legend
+  assert.equal(resolveDriftStyleRank(500), 'Rookie');
+  assert.equal(resolveDriftStyleRank(3000), 'Hustler');
+  assert.equal(resolveDriftStyleRank(7000), 'Runner');
+  assert.equal(resolveDriftStyleRank(12500), 'Ace');
+  assert.equal(resolveDriftStyleRank(19500), 'Legend');
+
+  // 3. Target scaler early (7k) -> endgame (24k) + all drift missions route to 'drift' mode
+  assert.equal(getDriftMissionTargetScore(15, 'Easy'), 7000);
+  assert.equal(getDriftMissionTargetScore(2, 'Easy'), 24000);
+  const driftMissions = NFS_MISSIONS.filter((m) => m.type === 'drift_showdown');
+  assert.ok(driftMissions.length >= 8, `Expected >= 8 drift_showdown missions, got ${driftMissions.length}`);
+  const earlyTarget = Math.min(...driftMissions.map((m) => m.targetDriftScore ?? Infinity));
+  const lateTarget = Math.max(...driftMissions.map((m) => m.targetDriftScore ?? 0));
+  assert.equal(earlyTarget, 7000);
+  assert.equal(lateTarget, 24000);
+  for (const m of driftMissions) {
+    assert.equal(resolveMissionRaceMode(m.type), 'drift', `${m.id} must launch dedicated drift mode`);
+    assert.ok((m.targetDriftScore ?? 0) >= 7000 && (m.targetDriftScore ?? 0) <= 24000);
+    assert.ok((m.driftTimeLimitSec ?? 0) >= 90);
+  }
+
+  // 4. Clean vs messy run produce clearly different payouts
+  const cleanBreakdown = computeDriftCashBonus(18500, 14000, 'Legend', 0, true);
+  const messyBreakdown = computeDriftCashBonus(9200, 14000, 'Runner', 4, false);
+  assert.ok(cleanBreakdown.cleanRunBonusCash > 0);
+  assert.equal(messyBreakdown.cleanRunBonusCash, 0);
+  assert.ok(
+    cleanBreakdown.totalCash > messyBreakdown.totalCash * 2.5,
+    `Clean drift run (${cleanBreakdown.totalCash}) should pay massively more than messy failed run (${messyBreakdown.totalCash})`,
+  );
+
+  const rewardClean = computeRaceRewards({
+    mode: 'drift',
+    difficulty: 'Medium',
+    won: true,
+    busted: false,
+    knockedOut: false,
+    tollboothExpired: false,
+    position: 1,
+    carTier: 2,
+    carPrice: 55000,
+    sessionBounty: 1500,
+    highestHeat: 1,
+    copsTakedowns: 0,
+    roadblocksBreached: 0,
+    tollboothCheckpoint: 0,
+    tollboothTimeLeftMs: 0,
+    driftBankedScore: 18500,
+    driftTargetScore: 14000,
+    driftRank: 'Legend',
+    driftImpactsShredded: 0,
+  });
+  const rewardMessy = computeRaceRewards({
+    mode: 'drift',
+    difficulty: 'Medium',
+    won: false,
+    busted: false,
+    knockedOut: false,
+    tollboothExpired: false,
+    position: 1,
+    carTier: 2,
+    carPrice: 55000,
+    sessionBounty: 200,
+    highestHeat: 1,
+    copsTakedowns: 0,
+    roadblocksBreached: 0,
+    tollboothCheckpoint: 0,
+    tollboothTimeLeftMs: 0,
+    driftBankedScore: 9200,
+    driftTargetScore: 14000,
+    driftRank: 'Runner',
+    driftImpactsShredded: 4,
+  });
+  assert.ok(rewardClean.cashEarned > rewardMessy.cashEarned * 2.5);
+  assert.ok((rewardClean.driftCleanBonusCash ?? 0) > 0);
+  assert.equal(rewardMessy.driftCleanBonusCash ?? 0, 0);
+});
+
+test('57. Phase 5 Living world 2.0: 6-phase clock, weather cycle, night/rain lighting & fixed-draw-call cheering crowds', () => {
+  // 1. All 6 day/night phase labels map cleanly across the cycle & env presets
+  const seenPhases = new Set<string>();
+  for (let i = 0; i < 24; i++) {
+    const info = formatClockAndPhase(i / 24);
+    assert.match(info.clockLabel, /^\d{2}:\d{2}$/);
+    seenPhases.add(info.phaseLabel);
+  }
+  for (const expected of ['Dawn', 'Morning', 'Midday', 'Afternoon', 'Dusk', 'Night']) {
+    assert.ok(seenPhases.has(expected), `Missing day/night phase ${expected}`);
+  }
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('dawn_mist')).phaseLabel, 'Dawn');
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('mediterranean_day')).phaseLabel, 'Morning');
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('noon_clear')).phaseLabel, 'Midday');
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('canyon_sun')).phaseLabel, 'Afternoon');
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('golden_dusk')).phaseLabel, 'Dusk');
+  assert.equal(formatClockAndPhase(getInitialTimePhaseForEnv('midnight_neon')).phaseLabel, 'Night');
+
+  // 2. Dynamic weather cycle shifts smoothly across clear -> fog -> rain -> clear and changes wetness/fog
+  const wSnap: WeatherSnapshot = {
+    activeWeather: 'clear',
+    rainIntensity: 0,
+    fogMultiplier: 1,
+    roadWetness: 0,
+    timeOfDayPhase: 0,
+    sunIntensityScale: 1,
+    ambientBrightness: 1,
+    darknessFactor: 0,
+  };
+  const seenWeathers = new Set<string>();
+  let maxRainFog = 1;
+  let maxWetness = 0;
+  for (let sec = 0; sec <= 105; sec += 5) {
+    evaluateWeatherAndTime('auto', 'noon_clear', sec, true, wSnap.roadWetness, 1.0, wSnap);
+    seenWeathers.add(wSnap.activeWeather);
+    if (wSnap.fogMultiplier > maxRainFog) maxRainFog = wSnap.fogMultiplier;
+    if (wSnap.roadWetness > maxWetness) maxWetness = wSnap.roadWetness;
+  }
+  assert.ok(seenWeathers.has('clear') && seenWeathers.has('fog') && seenWeathers.has('rain'));
+  assert.ok(maxRainFog > 1.8 && maxWetness > 0.5);
+
+  // 3. Instanced crowd draws with fixed low draw call count & transitions idle -> cheer -> idle around player
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx, toDataURL: () => '' }),
+  };
+
+  try {
+    const trk = buildTrack('rockport_loop', 1, 'golden_dusk');
+    assert.ok(trk.crowdStats.drawCalls >= 1 && trk.crowdStats.drawCalls <= 4, `Crowd drawCalls must stay low/fixed (got ${trk.crowdStats.drawCalls})`);
+    assert.ok(trk.crowdStats.spectatorCount >= 30, `Expected >= 30 roadside spectators, got ${trk.crowdStats.spectatorCount}`);
+
+    // Far away -> 0 cheering
+    trk.updateAnimations(1.0, 0, false, 99999, 99999);
+    assert.equal(trk.crowdStats.cheeringCount, 0);
+
+    // Sweep player along track samples -> crowd enters cheer state near roadside stands/clusters
+    let peakCheering = 0;
+    for (let si = 0; si < trk.samples.length; si += 12) {
+      const pt = trk.samples[si].point;
+      for (let f = 0; f < 10; f++) {
+        trk.updateAnimations(2.0 + f * 0.05, 0, false, pt.x, pt.z);
+        if (trk.crowdStats.cheeringCount > peakCheering) peakCheering = trk.crowdStats.cheeringCount;
+      }
+    }
+    assert.ok(peakCheering > 0, `Crowd must transition to cheering when player passes (peak ${peakCheering})`);
+
+    // Move far away -> crowd settles back to idle
+    for (let f = 0; f < 25; f++) {
+      trk.updateAnimations(5.0 + f * 0.1, 0, false, 99999, 99999);
+    }
+    assert.equal(trk.crowdStats.cheeringCount, 0);
+
+    // Night + rain scales lamp glow intensity smoothly
+    let brightLampIntensity = 0;
+    let nightLampIntensity = 0;
+    trk.setAtmosphereLighting(0, 0, 0);
+    trk.group.traverse((obj) => {
+      const inst = obj as THREE.InstancedMesh;
+      if (inst.isInstancedMesh && inst.material && !Array.isArray(inst.material)) {
+        const std = inst.material as THREE.MeshStandardMaterial;
+        if (std.emissiveIntensity !== undefined && std.color?.getHexString() === 'fef3c7') {
+          brightLampIntensity = std.emissiveIntensity;
+        }
+      }
+    });
+    trk.setAtmosphereLighting(1, 0.9, 0.9);
+    trk.group.traverse((obj) => {
+      const inst = obj as THREE.InstancedMesh;
+      if (inst.isInstancedMesh && inst.material && !Array.isArray(inst.material)) {
+        const std = inst.material as THREE.MeshStandardMaterial;
+        if (std.emissiveIntensity !== undefined && std.color?.getHexString() === 'fef3c7') {
+          nightLampIntensity = std.emissiveIntensity;
+        }
+      }
+    });
+    assert.ok(
+      nightLampIntensity > brightLampIntensity * 3,
+      `Night/rain lamp intensity (${nightLampIntensity}) must scale well above midday (${brightLampIntensity})`,
+    );
+
+    trk.dispose();
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+
+
+
 
 

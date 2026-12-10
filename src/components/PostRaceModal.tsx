@@ -134,8 +134,14 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
                                   ? 'TOLLBOOTH CLEARED'
                                   : result.mode === 'speedtrap'
                                     ? 'SPEEDTRAP KING'
-                                    : '1ST PLACE VICTORY'
-                          : `FINISHED P${result.position}`}
+                                    : result.mode === 'drift'
+                                      ? result.driftRank === 'Legend'
+                                        ? 'LEGEND DRIFT VICTORY'
+                                        : 'DRIFT TARGET CLEARED'
+                                      : '1ST PLACE VICTORY'
+                          : result.mode === 'drift'
+                            ? 'DRIFT TARGET MISSED'
+                            : `FINISHED P${result.position}`}
               </h2>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -193,6 +199,12 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
             </div>
           )}
 
+          {result.busted && (
+            <div className="bg-red-500/10 border border-red-400/35 nfs-chamfer-sm px-3.5 py-2 text-[11px] font-mono-tabular text-red-200">
+              BUSTED: Event hard-failed. No cash penalty deducted — restart the event or return to garage.
+            </div>
+          )}
+
           {result.bossCarAwarded && (
             <div className="bg-amber-500/14 border border-amber-400/50 border-l-4 border-l-amber-400 nfs-chamfer-sm p-3.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '100ms' }}>
               <div className="flex items-center gap-2 font-display uppercase tracking-wider font-bold text-amber-300 text-sm">
@@ -219,6 +231,12 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
             <MetricBox label="Bounty Added" value={formatCurrency(result.bountyEarned)} tone="amber" />
             {result.mode === 'speedtrap' ? (
               <MetricBox label="Radar Total" value={`${result.speedTrapTotalKmh ?? 0} km/h`} tone="amber" />
+            ) : result.mode === 'drift' ? (
+              <MetricBox
+                label="Banked Drift Score"
+                value={`${(result.driftBankedScore ?? 0).toLocaleString()} / ${(result.driftTargetScore ?? 0).toLocaleString()}`}
+                tone={result.won ? 'emerald' : 'amber'}
+              />
             ) : (
               <MetricBox label="Best Lap" value={formatTimeMs(result.bestLapMs)} />
             )}
@@ -226,16 +244,36 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
               label={result.mode === 'pursuit' ? 'Pursuit Time' : 'Total Time'}
               value={formatTimeMs(result.totalTimeMs)}
             />
-            <MetricBox label="Shortcuts · Near Miss" value={`${result.shortcutsTaken ?? 0} · ${result.nearMissCount ?? 0}`} />
-            <MetricBox label="Cops KO · Heat" value={`${result.copsTakedowns} · H${result.highestHeat}`} />
+            {result.mode === 'drift' ? (
+              <>
+                <MetricBox label="Style Rank" value={result.driftRank ?? 'Rookie'} tone="amber" />
+                <MetricBox
+                  label="Chains Shredded"
+                  value={`${result.driftImpactsShredded ?? 0} Impact${(result.driftImpactsShredded ?? 0) === 1 ? '' : 's'}`}
+                />
+              </>
+            ) : (
+              <>
+                <MetricBox label="Shortcuts · Near Miss" value={`${result.shortcutsTaken ?? 0} · ${result.nearMissCount ?? 0}`} />
+                <MetricBox label="Cops KO · Heat" value={`${result.copsTakedowns} · H${result.highestHeat}`} />
+              </>
+            )}
           </div>
 
           {!result.busted &&
             ((result.difficultyBonusCash ?? 0) > 0 ||
               (result.heatBonusCash ?? 0) > 0 ||
-              (result.prestigeBonusCash ?? 0) > 0) && (
+              (result.prestigeBonusCash ?? 0) > 0 ||
+              result.mode === 'drift') && (
               <div className="bg-[#0B0D13] border border-white/10 nfs-chamfer-sm px-3.5 py-2 text-[11px] font-mono-tabular text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-slate-400 font-display uppercase tracking-wider font-semibold">Payout Multipliers:</span>
+                <span className="text-slate-400 font-display uppercase tracking-wider font-semibold">Payout Breakdown:</span>
+                {result.mode === 'drift' && (
+                  <span className={(result.driftCleanBonusCash ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-400'}>
+                    {(result.driftCleanBonusCash ?? 0) > 0
+                      ? `Clean Drift +${formatCurrency(result.driftCleanBonusCash ?? 0)}`
+                      : 'Clean Drift Bonus: $0'}
+                  </span>
+                )}
                 {(result.difficultyBonusCash ?? 0) > 0 && (
                   <span className="text-amber-300">
                     {result.difficultyUsed ?? 'Hard'} +{formatCurrency(result.difficultyBonusCash ?? 0)}
@@ -333,7 +371,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
               className="flex-1 py-2.5 px-4 nfs-chamfer-sm bg-[#1A1F2B] hover:bg-[#232A3B] border border-white/20 text-white font-display uppercase tracking-wider font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Race Again</span>
+              <span>{result.busted ? 'Restart Event' : 'Race Again'}</span>
             </button>
             <button
               type="button"

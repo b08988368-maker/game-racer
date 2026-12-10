@@ -968,7 +968,7 @@ function GameRoot() {
       mode,
       trackId,
       environment,
-      patrolsEnabled: patrolsEnabled && (driverSettings.policeEnabled || isMandatoryPursuit),
+      patrolsEnabled: mode === 'drift' ? false : patrolsEnabled && (driverSettings.policeEnabled || isMandatoryPursuit),
       difficultyOverride: driverSettings.difficultyMode,
       playerSpec: spec,
       playerConfig: cfg,

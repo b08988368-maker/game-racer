@@ -1,13 +1,74 @@
 export type HandlingMode = 'arcade' | 'balanced' | 'sim_lite';
 
-export type SurfaceType = 'asphalt' | 'wet_asphalt' | 'gravel' | 'dirt' | 'sand' | 'grass';
+export type SurfaceType = 'asphalt' | 'wet_asphalt' | 'gravel' | 'grass' | 'dirt' | 'mud' | 'sand';
 
 export interface AssistSettings {
-  tcs: boolean;
   abs: boolean;
-  stabilityControl: boolean;
-  steerAssist: boolean;
-  brakeAssist: boolean;
+  racingLine: boolean;
+}
+
+export interface UnifiedDrivingIntent {
+  steer: number;
+  throttle: number;
+  brake: number;
+}
+
+/**
+ * Single shared input-intent curve for keyboard, gamepad, and touch controls.
+ * Applies smooth symmetric steering shaping and progressive pedal response with zero hidden assists.
+ */
+export function mapUnifiedDrivingIntent(
+  rawSteer: number,
+  rawThrottle: number,
+  rawBrake: number,
+): UnifiedDrivingIntent {
+  const s = Math.max(-1, Math.min(1, Number.isFinite(rawSteer) ? rawSteer : 0));
+  const sAbs = Math.abs(s);
+  const shapedSteer = Math.sign(s) * (sAbs * 0.62 + sAbs * sAbs * 0.38);
+
+  const t = Math.max(0, Math.min(1, Number.isFinite(rawThrottle) ? rawThrottle : 0));
+  const shapedThrottle = t <= 0 ? 0 : Math.min(1, t * 0.72 + t * t * 0.28);
+
+  const b = Math.max(0, Math.min(1, Number.isFinite(rawBrake) ? rawBrake : 0));
+  const shapedBrake = b <= 0 ? 0 : Math.min(1, b * 0.78 + b * b * 0.22);
+
+  return {
+    steer: shapedSteer,
+    throttle: shapedThrottle,
+    brake: shapedBrake,
+  };
+}
+
+/**
+ * Calibrates braking effectiveness between manual threshold braking, ABS modulation, and panic lockup.
+ * Threshold braking (0.68..0.88 pedal without ABS lock) delivers peak tire deceleration (1.06x).
+ * Panic lockup (>0.90 pedal with ABS OFF) skids wheels, reducing stopping power to ~0.77x and hurting turn-in.
+ * ABS prevents wheel lockup cleanly (~0.97x) while keeping threshold modulation rewarding.
+ */
+export function computeBrakeFrictionFactor(
+  effectiveBrake: number,
+  absEnabled: boolean,
+  absPulsePhase: number,
+): { frictionMult: number; locked: boolean; absActive: boolean } {
+  const b = Math.max(0, Math.min(1, effectiveBrake));
+  if (b <= 0.01) {
+    return { frictionMult: 1.0, locked: false, absActive: false };
+  }
+  if (absEnabled) {
+    const absActive = b > 0.76;
+    const pulse = absActive ? 0.96 + Math.sin(absPulsePhase) * 0.03 : 1.0;
+    return { frictionMult: pulse, locked: false, absActive };
+  }
+  if (b > 0.90) {
+    const lockOsc = 0.77 + Math.sin(absPulsePhase * 0.65) * 0.03;
+    return { frictionMult: lockOsc, locked: true, absActive: false };
+  }
+  if (b >= 0.68) {
+    // Sweet-spot threshold braking peaks right before tire lockup
+    const t = 1 - Math.abs(b - 0.80) / 0.14;
+    return { frictionMult: 1.01 + Math.max(0, t) * 0.07, locked: false, absActive: false };
+  }
+  return { frictionMult: 0.98, locked: false, absActive: false };
 }
 
 export interface PhysicsTuningParams {
@@ -113,46 +174,55 @@ export const SURFACE_MODIFIERS: Record<SurfaceType, SurfacePhysicsSpec> = {
     id: 'wet_asphalt',
     label: 'WET ASPHALT',
     gripMultiplier: 0.84,
-    rollingResistance: 0.51,
-    lateralDamping: 0.88,
+    rollingResistance: 0.54,
+    lateralDamping: 0.87,
     bumpAmplitude: 0.008,
     particleColor: '#BAE6FD',
   },
   gravel: {
     id: 'gravel',
     label: 'GRAVEL SHOULDER',
-    gripMultiplier: 0.67,
-    rollingResistance: 0.96,
+    gripMultiplier: 0.68,
+    rollingResistance: 0.98,
     lateralDamping: 0.76,
     bumpAmplitude: 0.045,
     particleColor: '#94A3B8',
   },
+  grass: {
+    id: 'grass',
+    label: 'TURF VERGE',
+    gripMultiplier: 0.58,
+    rollingResistance: 1.24,
+    lateralDamping: 0.69,
+    bumpAmplitude: 0.036,
+    particleColor: '#86EFAC',
+  },
   dirt: {
     id: 'dirt',
     label: 'CANYON DIRT',
-    gripMultiplier: 0.61,
-    rollingResistance: 1.12,
+    gripMultiplier: 0.60,
+    rollingResistance: 1.15,
     lateralDamping: 0.70,
     bumpAmplitude: 0.058,
     particleColor: '#D97706',
   },
+  mud: {
+    id: 'mud',
+    label: 'DEEP MUD',
+    gripMultiplier: 0.46,
+    rollingResistance: 1.66,
+    lateralDamping: 0.58,
+    bumpAmplitude: 0.052,
+    particleColor: '#78350F',
+  },
   sand: {
     id: 'sand',
     label: 'COASTAL SAND',
-    gripMultiplier: 0.50,
-    rollingResistance: 1.52,
-    lateralDamping: 0.63,
+    gripMultiplier: 0.49,
+    rollingResistance: 1.54,
+    lateralDamping: 0.62,
     bumpAmplitude: 0.04,
     particleColor: '#FDE68A',
-  },
-  grass: {
-    id: 'grass',
-    label: 'TURF VERGE',
-    gripMultiplier: 0.55,
-    rollingResistance: 1.24,
-    lateralDamping: 0.68,
-    bumpAmplitude: 0.036,
-    particleColor: '#86EFAC',
   },
 };
 
@@ -167,71 +237,62 @@ export const HANDLING_PRESETS: Record<
 > = {
   arcade: {
     label: 'Arcade',
-    tagline: 'Responsive turn-in with forgiving slide catch, still requires braking for tight hairpins.',
+    tagline: 'Grippy mechanical bite with forgiving rear slip and crisp weight transfer.',
     tuning: {
-      tireGripMultiplier: 1.08,
-      pacejkaStiffness: 10.2,
-      pacejkaShape: 1.28,
+      tireGripMultiplier: 1.10,
+      pacejkaStiffness: 10.4,
+      pacejkaShape: 1.26,
       suspensionStiffness: 46,
-      suspensionDamping: 7.8,
-      aeroDownforce: 1.12,
+      suspensionDamping: 7.9,
+      aeroDownforce: 1.14,
       aeroDrag: 0.94,
-      weightTransfer: 1.08,
-      driftSlipEase: 1.24,
-      steerSpeedSensitivity: 0.52,
+      weightTransfer: 1.12,
+      driftSlipEase: 1.22,
+      steerSpeedSensitivity: 0.50,
     },
     defaultAssists: {
-      tcs: true,
       abs: true,
-      stabilityControl: true,
-      steerAssist: true,
-      brakeAssist: false,
+      racingLine: true,
     },
   },
   balanced: {
     label: 'Balanced',
-    tagline: 'Demanding street physics: brake before hairpins, transfer weight into apexes, control rear slip.',
+    tagline: 'Grippy street physics with real mass, weight shift, and readable tyre slip.',
     tuning: {
-      tireGripMultiplier: 0.96,
-      pacejkaStiffness: 9.4,
-      pacejkaShape: 1.36,
-      suspensionStiffness: 43,
-      suspensionDamping: 7.3,
-      aeroDownforce: 1.02,
+      tireGripMultiplier: 1.00,
+      pacejkaStiffness: 9.7,
+      pacejkaShape: 1.34,
+      suspensionStiffness: 44,
+      suspensionDamping: 7.5,
+      aeroDownforce: 1.05,
       aeroDrag: 0.96,
       weightTransfer: 1.28,
       driftSlipEase: 1.12,
-      steerSpeedSensitivity: 0.54,
+      steerSpeedSensitivity: 0.53,
     },
     defaultAssists: {
-      tcs: true,
       abs: true,
-      stabilityControl: true,
-      steerAssist: false,
-      brakeAssist: false,
+      racingLine: false,
     },
   },
   sim_lite: {
     label: 'Sim-Lite',
-    tagline: 'Sharp understeer push at the limit, heavy trail-braking load shift, zero training wheels.',
+    tagline: 'Sharp front bite, manual threshold braking, and zero training wheels.',
     tuning: {
-      tireGripMultiplier: 0.88,
-      pacejkaStiffness: 8.4,
-      pacejkaShape: 1.48,
-      suspensionStiffness: 40,
-      suspensionDamping: 7.2,
-      aeroDownforce: 0.88,
+      tireGripMultiplier: 0.90,
+      pacejkaStiffness: 8.6,
+      pacejkaShape: 1.46,
+      suspensionStiffness: 41,
+      suspensionDamping: 7.3,
+      aeroDownforce: 0.92,
       aeroDrag: 1.02,
-      weightTransfer: 1.32,
-      driftSlipEase: 0.92,
-      steerSpeedSensitivity: 0.58,
+      weightTransfer: 1.34,
+      driftSlipEase: 0.94,
+      steerSpeedSensitivity: 0.56,
     },
     defaultAssists: {
-      tcs: false,
-      abs: true,
-      stabilityControl: false,
-      steerAssist: false,
-      brakeAssist: false,
+      abs: false,
+      racingLine: false,
     },
   },
 };
@@ -335,28 +396,13 @@ export const ASSIST_LABELS: {
   explanation: string;
 }[] = [
   {
-    key: 'tcs',
-    label: 'TCS (Traction Control)',
-    explanation: 'Limits launch and corner-exit wheelspin on low-grip surfaces.',
+    key: 'racingLine',
+    label: 'Racing Line Guide',
+    explanation: 'Projects optimal apex path and corner braking markers on track.',
   },
   {
     key: 'abs',
     label: 'ABS (Anti-Lock Brakes)',
-    explanation: 'Prevents wheel lockup under hard braking so steering stays responsive.',
-  },
-  {
-    key: 'stabilityControl',
-    label: 'ESC (Stability Control)',
-    explanation: 'Applies subtle corrective yaw damping to catch unexpected spinouts.',
-  },
-  {
-    key: 'steerAssist',
-    label: 'Steer Assist',
-    explanation: 'Adds gentle counter-steer guidance and input smoothing during slides.',
-  },
-  {
-    key: 'brakeAssist',
-    label: 'Brake Assist',
-    explanation: 'Lightly trims excess entry speed before sharp blind hairpins.',
+    explanation: 'Prevents wheel lockup on panic braking; threshold braking off-ABS still stops shorter.',
   },
 ];

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   AssistSettings,
+  computeBrakeFrictionFactor,
   computeGearboxDriveState,
   PhysicsTuningParams,
   STANDARD_GRAVITY_MPS2,
@@ -75,6 +76,14 @@ export interface VehicleStepInput {
   landingVelMps?: number;
   damageDragFactor?: number;
   alignmentPull?: number;
+  enginePowerMult?: number;
+  topSpeedDamageMult?: number;
+  brakeEfficiencyMult?: number;
+  steerAuthorityMult?: number;
+  tyreGripDamageMult?: number;
+  tyreWobbleRad?: number;
+  bodyAeroDragMult?: number;
+  weightMassMult?: number;
   wheelRadiusM?: number;
   tuning: PhysicsTuningParams;
   assists: AssistSettings;
@@ -132,11 +141,11 @@ export function detectSurfaceType(
     const absSc = Math.abs(shortcutLateral);
     if (absSc <= shortcutHalfWidth - 0.55) {
       if (trackId === 'rosewood_canyon' || trackId === 'silverton_pass') {
-        return 'gravel';
+        return isRain ? 'mud' : 'gravel';
       }
       return isRain ? 'wet_asphalt' : 'asphalt';
     }
-    return isRain ? 'gravel' : 'dirt';
+    return isRain ? 'mud' : 'dirt';
   }
 
   const absLat = Math.abs(lateralOffset);
@@ -148,17 +157,17 @@ export function detectSurfaceType(
     return isRain ? 'wet_asphalt' : 'gravel';
   }
 
-  // Outer verge depends on track biome
+  // Outer verge depends on track biome and rain moisture
   if (trackId === 'camden_coast' || trackId === 'gray_point_bay') {
     return 'sand';
   }
   if (trackId === 'heritage_forest' || trackId === 'rosewood_park') {
-    return 'grass';
+    return isRain ? 'mud' : 'grass';
   }
   if (trackId === 'rosewood_canyon' || trackId === 'silverton_pass' || trackId === 'blackridge_summit') {
-    return 'dirt';
+    return isRain ? 'mud' : 'dirt';
   }
-  return 'gravel';
+  return isRain ? 'mud' : 'gravel';
 }
 
 function pacejkaFormula(slip: number, B: number, C: number, D: number, E: number): number {
@@ -188,7 +197,7 @@ export function stepVehiclePhysics(
   out: VehicleStepOutput,
 ): void {
   const { dt, tuning, assists } = inp;
-  const massKg = getVehicleMassKg(inp.bodyStyle);
+  const massKg = getVehicleMassKg(inp.bodyStyle) * THREE.MathUtils.clamp(inp.weightMassMult ?? 1.0, 0.85, 1.35);
   const slopePitch = THREE.MathUtils.clamp(inp.slopePitch ?? 0, -0.35, 0.35);
   const bankAngle = THREE.MathUtils.clamp(inp.bankAngle ?? 0, -0.35, 0.35);
   const bankNormalScale = inp.airborne ? 1.0 : Math.cos(bankAngle) * Math.cos(slopePitch);
@@ -253,11 +262,12 @@ export function stepVehiclePhysics(
   const surfaceSpec = SURFACE_MODIFIERS[centerSurface];
 
   // 2. Aerodynamic drag & speed-dependent ground-effect downforce
+  const bodyAeroMult = Math.max(0.85, inp.bodyAeroDragMult ?? 1.0);
   const absFwd = Math.abs(inp.forwardSpeed);
   const vSq = inp.forwardSpeed * absFwd;
   const baseLaunchAccel = 4.4 + (inp.accelStat / 100) * 9.8;
   const baseAeroCoeff = (baseLaunchAccel * 0.56) / (inp.baseMaxMs * inp.baseMaxMs);
-  const aeroDragDecel = baseAeroCoeff * tuning.aeroDrag * vSq;
+  const aeroDragDecel = baseAeroCoeff * tuning.aeroDrag * bodyAeroMult * vSq;
   const rollingDragDecel =
     avgRollingRes * (inp.airborne ? 0.05 : 1.0) * Math.sign(inp.forwardSpeed);
 
@@ -266,18 +276,9 @@ export function stepVehiclePhysics(
   const aeroFrontN = downforceTotalN * 0.42;
   const aeroRearN = downforceTotalN * 0.58;
 
-  // 3. 6-Speed Gearbox Torque Delivery + Optional Brake Assist & TCS & ABS
-  let effectiveThrottle = inp.throttleInput ? Math.max(0.2, inp.throttleAxis) : 0;
-  let effectiveBrake = inp.brakeInput ? Math.max(0.2, inp.brakeAxis) : 0;
-
-  if (!inp.airborne && assists.brakeAssist && inp.upcomingTurnSeverity > 0.42 && absFwd > 36) {
-    const safeCornerSpeed = THREE.MathUtils.lerp(72, 34, inp.upcomingTurnSeverity);
-    if (absFwd > safeCornerSpeed && !inp.nosActive) {
-      const assistDemand = THREE.MathUtils.clamp((absFwd - safeCornerSpeed) / 28, 0.12, 0.55);
-      effectiveBrake = Math.max(effectiveBrake, assistDemand);
-      effectiveThrottle *= 1 - assistDemand * 0.65;
-    }
-  }
+  // 3. 6-Speed Gearbox Torque Delivery + Threshold / ABS Braking (Zero hidden assists)
+  const effectiveThrottle = inp.throttleInput ? Math.max(0.08, inp.throttleAxis) : 0;
+  const effectiveBrake = inp.brakeInput ? Math.max(0.12, inp.brakeAxis) : 0;
 
   const gearbox = computeGearboxDriveState(inp.forwardSpeed, effectiveThrottle > 0.05);
   if (!inp.airborne && gearbox.gear > dyn.lastGear && dyn.lastGear >= 1 && effectiveThrottle > 0.35 && !inp.nosActive) {
@@ -289,16 +290,17 @@ export function stepVehiclePhysics(
   }
   const shiftTorqueCut = dyn.shiftDipTimer > 0 ? 0.52 : 1.0;
 
-  const dmgDrag = THREE.MathUtils.clamp(inp.damageDragFactor ?? 0, 0, 0.12);
-  const dmgAccelScale = 1 - dmgDrag * 0.72;
+  const dmgDrag = THREE.MathUtils.clamp(inp.damageDragFactor ?? 0, 0, 0.14);
+  const dmgEnginePower = THREE.MathUtils.clamp(inp.enginePowerMult ?? (1 - dmgDrag * 0.72), 0.40, 1.05);
   const speedNorm = Math.min(1.18, Math.max(0, inp.forwardSpeed) / inp.baseMaxMs);
   const torqueCurve = Math.max(0.56, (1.0 - 0.28 * Math.min(1, speedNorm)) * (0.65 + 0.35 * gearbox.torqueMult));
   const boostFactor = (inp.nosActive ? 1.48 : inp.driftBoostActive ? 1.33 : 1.0) * (inp.drafting ? 1.18 : 1.0);
-  const driveAccel = baseLaunchAccel * torqueCurve * boostFactor * shiftTorqueCut * dmgAccelScale;
+  const driveAccel = baseLaunchAccel * torqueCurve * boostFactor * shiftTorqueCut * dmgEnginePower;
 
   let nextFwd = inp.forwardSpeed;
-  let tcsActive = false;
+  const tcsActive = false;
   let absActive = false;
+  let brakesLocked = false;
   let wheelspinIntensity = 0;
 
   // Compute surface-scaled longitudinal traction ceiling
@@ -318,33 +320,35 @@ export function stepVehiclePhysics(
       } else {
         const rawLongSlip =
           nextFwd < 20 && !inp.nosActive
-            ? THREE.MathUtils.clamp((1 - nextFwd / 20) * 0.65 * effectiveThrottle / Math.max(0.55, tractionGripScale), 0, 0.95)
-            : 0.06 * effectiveThrottle;
+            ? THREE.MathUtils.clamp((1 - nextFwd / 20) * 0.62 * effectiveThrottle / Math.max(0.55, tractionGripScale), 0, 0.95)
+            : 0.05 * effectiveThrottle;
 
-        if (assists.tcs && rawLongSlip > 0.18 && !inp.handbrakeInput) {
-          tcsActive = true;
-          wheelspinIntensity = rawLongSlip * 0.32;
-          const gripTractionFactor = THREE.MathUtils.clamp(tractionGripScale * 1.06, 0.65, 1.12);
-          nextFwd += (driveAccel * effectiveThrottle * gripTractionFactor - aeroDragDecel - rollingDragDecel - slopeGravityDecel) * dt;
-        } else {
-          wheelspinIntensity = rawLongSlip > 0.2 ? rawLongSlip : 0;
-          const spinLoss = rawLongSlip > 0.3 ? 1 - (rawLongSlip - 0.3) * 0.25 : 1.0;
-          const gripTractionFactor = THREE.MathUtils.clamp(0.74 + tractionGripScale * 0.28, 0.62, 1.14);
-          nextFwd += (driveAccel * effectiveThrottle * spinLoss * gripTractionFactor - aeroDragDecel - rollingDragDecel - slopeGravityDecel) * dt;
-        }
+        wheelspinIntensity = rawLongSlip > 0.18 ? rawLongSlip : 0;
+        const spinLoss = rawLongSlip > 0.34 ? 1 - (rawLongSlip - 0.34) * 0.22 : 1.0;
+        const gripTractionFactor = THREE.MathUtils.clamp(0.75 + tractionGripScale * 0.28, 0.62, 1.15);
+        nextFwd += (driveAccel * effectiveThrottle * spinLoss * gripTractionFactor - aeroDragDecel - rollingDragDecel - slopeGravityDecel) * dt;
       }
     } else if (effectiveBrake > 0.01) {
       if (nextFwd > 1.2) {
         dyn.absPulsePhase += dt * 48;
-        const brakeDecelBase = 33.5 * effectiveBrake * wetBrakeScale;
-        if (assists.abs) {
-          absActive = effectiveBrake > 0.55;
-          const absGrip = THREE.MathUtils.clamp(avgGripMult * tuning.tireGripMultiplier * 1.04, 0.55, 1.25);
-          nextFwd -= (brakeDecelBase * absGrip + aeroDragDecel + rollingDragDecel + slopeGravityDecel) * dt;
-        } else {
-          const lockPulse = 0.84 + Math.sin(dyn.absPulsePhase) * 0.04;
-          nextFwd -= (brakeDecelBase * avgGripMult * lockPulse + aeroDragDecel + rollingDragDecel + slopeGravityDecel) * dt;
-        }
+        const brakeInfo = computeBrakeFrictionFactor(effectiveBrake, assists.abs, dyn.absPulsePhase);
+        absActive = brakeInfo.absActive;
+        brakesLocked = brakeInfo.locked;
+        // Threshold braking (~0.80 axis) keeps pedal effectiveness high vs lockup penalty when slamming 1.0 without ABS
+        const appliedForceNorm =
+          brakeInfo.locked
+            ? 0.92
+            : effectiveBrake >= 0.68 && !assists.abs
+              ? Math.max(effectiveBrake, 0.92)
+              : effectiveBrake;
+        const brakeFadeMult = THREE.MathUtils.clamp(inp.brakeEfficiencyMult ?? 1.0, 0.40, 1.05);
+        const brakeDecelBase = 34.0 * appliedForceNorm * wetBrakeScale * brakeInfo.frictionMult * brakeFadeMult;
+        const tireGripBrake = THREE.MathUtils.clamp(
+          avgGripMult * tuning.tireGripMultiplier * THREE.MathUtils.clamp(inp.tyreGripDamageMult ?? 1.0, 0.50, 1.0),
+          0.42,
+          1.25,
+        );
+        nextFwd -= (brakeDecelBase * tireGripBrake + aeroDragDecel + rollingDragDecel + slopeGravityDecel) * dt;
       } else {
         nextFwd -= (15.0 * effectiveBrake + slopeGravityDecel) * dt;
       }
@@ -354,7 +358,8 @@ export function stepVehiclePhysics(
     }
   }
 
-  const dmgTopSpeedCap = inp.maxForwardMs * (1 - dmgDrag);
+  const dmgTopMult = THREE.MathUtils.clamp(inp.topSpeedDamageMult ?? (1 - dmgDrag), 0.60, 1.0);
+  const dmgTopSpeedCap = inp.maxForwardMs * Math.min(1 - dmgDrag * 0.65, dmgTopMult);
   nextFwd = THREE.MathUtils.clamp(nextFwd, -22, dmgTopSpeedCap);
 
   // 4. Longitudinal & lateral accelerations (g-units) + Weight Transfer + Per-Wheel Suspension ODE
@@ -428,7 +433,9 @@ export function stepVehiclePhysics(
   const gripScale = inp.airborne ? 0.12 : 1.0;
 
   const alignPull = (inp.alignmentPull ?? 0) * Math.min(1, absSpeed / 26);
-  const effSteerAngle = inp.steerAngle + alignPull;
+  const tyreWobble = inp.airborne ? 0 : (inp.tyreWobbleRad ?? 0);
+  const steerAuth = THREE.MathUtils.clamp(inp.steerAuthorityMult ?? 1.0, 0.55, 1.0);
+  const effSteerAngle = inp.steerAngle * steerAuth + alignPull + tyreWobble;
 
   let yawRate =
     effSteerAngle * speedRatio * speedTurnScale * handlingFactor * breakerBoost * handbrakeTurn * turnDir * gripScale;
@@ -461,7 +468,8 @@ export function stepVehiclePhysics(
 
   const B = tuning.pacejkaStiffness;
   const C = tuning.pacejkaShape;
-  const Dbase = tuning.tireGripMultiplier * avgGripMult * (0.80 + (inp.handlingStat / 100) * 0.34);
+  const tyreGripDmg = THREE.MathUtils.clamp(inp.tyreGripDamageMult ?? 1.0, 0.50, 1.0);
+  const Dbase = tuning.tireGripMultiplier * avgGripMult * tyreGripDmg * (0.80 + (inp.handlingStat / 100) * 0.34);
   const E = 0.65;
 
   const frontLatForceNorm = pacejkaFormula(frontSlipAngle, B, C, Dbase * (0.65 + 0.35 * frontLoadEff), E);
@@ -506,22 +514,12 @@ export function stepVehiclePhysics(
     yawRate *= 1.10;
   }
 
+  // Locked front tires under non-ABS panic braking lose lateral steering authority
+  if (!inp.airborne && brakesLocked) {
+    yawRate *= 0.62;
+  }
+
   yawRate *= THREE.MathUtils.clamp(0.65 + 0.35 * ellipseScale * avgGripMult * tuning.tireGripMultiplier, 0.48, 1.22);
-
-  // Stability Control (ESC): damps excess oversteer yaw when not deliberately handbraking
-  if (!inp.airborne && assists.stabilityControl && !inp.handbrakeInput) {
-    const excessSlide = Math.abs(inp.lateralSpeed) - 3.6;
-    if (excessSlide > 0) {
-      const escFactor = THREE.MathUtils.clamp(excessSlide / 9.0, 0, 0.42);
-      yawRate *= 1 - escFactor * 0.35;
-    }
-  }
-
-  // Steer Assist: counter-steer stabilization during deep slides
-  if (!inp.airborne && assists.steerAssist && Math.abs(inp.lateralSpeed) > 2.2) {
-    const counterHint = -Math.sign(inp.lateralSpeed) * THREE.MathUtils.clamp(Math.abs(inp.lateralSpeed) / 14, 0, 0.45);
-    yawRate += counterHint * 0.65;
-  }
 
   // Update lateral speed using progressive Pacejka restoring force, banked-turn support & friction-ellipse damping
   let nextLat = inp.lateralSpeed;
@@ -548,15 +546,14 @@ export function stepVehiclePhysics(
         : (14.4 + (inp.handlingStat / 100) * 4.0) *
           (Math.abs(inp.rawSteerInput) < 0.08 ? 1.68 : 1.0) *
           slipSaturationDamp;
-    const escDampBoost = assists.stabilityControl && !inp.handbrakeInput ? 1.16 : 1.0;
     const wetLatFactor = 1 - effWet * 0.14;
     const pacejkaBite = THREE.MathUtils.clamp(
-      avgGripMult * tuning.tireGripMultiplier * ellipseScale * surfaceSpec.lateralDamping * wetLatFactor,
-      0.44,
+      avgGripMult * tuning.tireGripMultiplier * tyreGripDmg * ellipseScale * surfaceSpec.lateralDamping * wetLatFactor,
+      0.40,
       1.42,
     );
     const totalLatDamp =
-      baseDamp * pacejkaBite * escDampBoost * (inp.isSpeedbreaker ? 1.95 : 1.0) * (counterSteering ? 2.6 : 1.0);
+      baseDamp * pacejkaBite * (inp.isSpeedbreaker ? 1.95 : 1.0) * (counterSteering ? 2.6 : 1.0);
     nextLat = THREE.MathUtils.damp(nextLat, 0, totalLatDamp, dt);
 
     if (Math.abs(nextLat) > 2.8) {

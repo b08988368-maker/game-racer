@@ -1017,7 +1017,7 @@ export const TRACKS: TrackMetadata[] = [
   },
 ];
 
-export function resolveMissionRaceMode(type: MissionDefinition['type']): 'circuit' | 'sprint' | 'knockout' | 'tollbooth' | 'speedtrap' | 'pursuit' {
+export function resolveMissionRaceMode(type: MissionDefinition['type']): 'circuit' | 'sprint' | 'knockout' | 'tollbooth' | 'speedtrap' | 'drift' | 'pursuit' {
   switch (type) {
     case 'pursuit_milestone':
     case 'interceptor':
@@ -1030,8 +1030,9 @@ export function resolveMissionRaceMode(type: MissionDefinition['type']): 'circui
       return 'tollbooth';
     case 'speedtrap':
       return 'speedtrap';
-    case 'shortcut_heist':
     case 'drift_showdown':
+      return 'drift';
+    case 'shortcut_heist':
     case 'stunt_blitz':
     case 'circuit':
     default:
@@ -1098,18 +1099,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'mediterranean_day',
     laps: 2,
     difficulty: 'Easy',
-    targetDriftSec: 4.0,
+    targetDriftScore: 7000,
+    driftTimeLimitSec: 95,
     aiTierBoost: 0,
     cashReward: 5800,
     bountyReward: 2000,
-    objectiveSummary: 'Win P1 AND score 4.0s cumulative Power-Slide Drift',
+    objectiveSummary: 'Bank 7,000+ clean Drift Pts on closed villa streets before time expires',
     winRules: [
-      'Initiate powerslides through sunlit coastal villa curves',
-      'Hold at least 4.0 seconds total drift across 2 laps',
-      'Finish in 1st Place',
+      'Chain sideways drifts through villa bends to build your open multiplier',
+      'Straighten cleanly to bank open points — collisions shred unbanked chains',
+      'Bank 7,000+ Drift Score before the 95s Drift Clock expires',
     ],
-    proTip: 'Exit each drift smoothly to fire an instant speed burst past Kade’s wingmen.',
-    description: 'Kick the tail out past terraced Mediterranean fountains and storm to 1st Place.',
+    proTip: 'Exit each drift cleanly before walls to bank safe points and earn clean-run cash.',
+    description: 'Closed-course drift opener through sunlit terraced Mediterranean corners — zero cops, light traffic.',
   },
   {
     id: 'm_15_4',
@@ -1362,18 +1364,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'canyon_sun',
     laps: 2,
     difficulty: 'Medium',
-    targetDriftSec: 5.0,
+    targetDriftScore: 9500,
+    driftTimeLimitSec: 100,
     aiTierBoost: 1,
     cashReward: 9800,
     bountyReward: 4200,
-    objectiveSummary: 'Win P1 AND hold 5.0s Power-Slide Drift through the canyon',
+    objectiveSummary: 'Bank 9,500+ Drift Pts through red-rock hairpins before 0.0s',
     winRules: [
-      'Pitch sideways through red-rock hairpins for 5.0+ seconds total',
-      'Preserve exit speed up steep desert climbs',
-      'Take 1st Place at the finish arch',
+      'Link red-rock switchbacks into 2x-4x open multiplier chains',
+      'Avoid canyon barriers so your open chain banks cleanly',
+      'Bank 9,500+ Drift Score within the 100s Drift Clock',
     ],
-    proTip: 'Use drift exit boosts immediately into uphill straights.',
-    description: 'Slide a twin-scroll tail across red canyon tarmac and cross the line first.',
+    proTip: 'Pause briefly between opposite bends to chain switchbacks without banking early.',
+    description: 'Closed-course canyon drift duel across red tarmac switchbacks with zero police heat.',
   },
   {
     id: 'm_13_5',
@@ -1603,18 +1606,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'crimson_foundry',
     laps: 2,
     difficulty: 'Hard',
-    targetDriftSec: 6.0,
+    targetDriftScore: 12000,
+    driftTimeLimitSec: 105,
     aiTierBoost: 2,
     cashReward: 15600,
     bountyReward: 7800,
-    objectiveSummary: 'Win P1 AND log 6.0s Power-Slide Drift across foundry viaducts',
+    objectiveSummary: 'Bank 12,000+ Drift Pts across foundry viaducts before time expires',
     winRules: [
-      'Slide cleanly around smelter hairpins for 6.0+ cumulative drift seconds',
-      'Convert drift boost into tunnel acceleration',
-      'Cross the finish line in 1st Place',
+      'Slide cleanly through upper & lower smelter decks to scale your combo',
+      'Keep chains intact by avoiding deck guardrails',
+      'Bank 12,000+ Drift Score before the 105s clock hits zero',
     ],
-    proTip: 'Initiate controlled slides approaching the upper blast-furnace sweepers.',
-    description: 'Sideways precision above molten foundry basins to qualify for the Top 10.',
+    proTip: 'Bank big viaduct chains cleanly — zero impacts maximizes your Clean Drift Cash bonus.',
+    description: 'Closed-course sideways precision above molten foundry basins to qualify for the Top 10.',
   },
   {
     id: 'm_11_5',
@@ -1749,18 +1753,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'golden_dusk',
     laps: 2,
     difficulty: 'Easy',
-    targetDriftSec: 4.5,
+    targetDriftScore: 13500,
+    driftTimeLimitSec: 108,
     aiTierBoost: 0,
     cashReward: 9000,
     bountyReward: 3800,
-    objectiveSummary: 'Win 1st Place AND hold 4.5s total Power-Slide Drift',
+    objectiveSummary: 'Bank 13,500+ clean Drift Pts on closed dusk boulevards',
     winRules: [
-      'Tap Space (Handbrake) or Brake while steering into corners to trigger Power Slide',
-      'Hold at least 4.5 seconds of total drift time across the 2 laps',
-      'Cross the finish line in 1st Place',
+      'Hold steep slip angles with Space or Brake-tap into campus bends',
+      'Straighten out clean to lock at-risk points into your banked bankroll',
+      'Reach 13,500+ Banked Drift Score within 108 seconds',
     ],
-    proTip: 'Exiting a drift smoothly triggers a free Drift Exit Speed Boost and refills NOS & Speedbreaker.',
-    description: 'Chain long powerslides around Rosewood’s sweeping boulevards and finish P1.',
+    proTip: 'Already banked points never drop on impact — bank early if traffic tightens.',
+    description: 'Closed-course sunset drift qualifier around Rosewood’s sweeping boulevards.',
   },
 
   // ================= TIER #9: TAZ (5 Missions) =================
@@ -1966,18 +1971,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'golden_dusk',
     laps: 2,
     difficulty: 'Medium',
-    targetDriftSec: 6.5,
+    targetDriftScore: 16000,
+    driftTimeLimitSec: 112,
     aiTierBoost: 1,
     cashReward: 16000,
     bountyReward: 8200,
-    objectiveSummary: 'Win 1st Place AND log 6.5s total Power-Slide Drift',
+    objectiveSummary: 'Bank 16,000+ clean Drift Pts along Camden coastal bends',
     winRules: [
-      'Hold at least 6.5 seconds total Power Slide through Camden’s wide coastal bends',
-      'Chain exits into full-throttle turbo bursts',
-      'Cross the finish line in 1st Place',
+      'Push wide angles through Camden lighthouse sweepers to build 3x-5x combos',
+      'Avoid light civilian vans and concrete walls while holding at-risk chains',
+      'Bank 16,000+ Drift Score before the 112s timer expires',
     ],
-    proTip: 'Combine Brake + Turn or Spacebar tap entering the lighthouse hairpin for effortless 2s drifts.',
-    description: 'Slide through Camden’s coastal corners in sunset glare and take the win.',
+    proTip: 'Enter the lighthouse curve carrying speed for effortless 3,000-point single chains.',
+    description: 'Closed-course sunset drift run through Camden’s wide coastal curves.',
   },
   {
     id: 'm_8_5',
@@ -2379,18 +2385,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'golden_dusk',
     laps: 3,
     difficulty: 'Hard',
-    targetDriftSec: 8.5,
+    targetDriftScore: 19500,
+    driftTimeLimitSec: 120,
     aiTierBoost: 2,
     cashReward: 33500,
     bountyReward: 20500,
-    objectiveSummary: 'Win P1 AND hold 8.5s total Power-Slide Drift in the pines',
+    objectiveSummary: 'Bank 19,500+ clean Drift Pts through Heritage forest bends',
     winRules: [
-      'Chain 8.5+ seconds of Power Slide around Heritage’s long sweeping bends',
-      'Keep enough exit speed to stay ahead of Baron’s grip-tuned drivers',
-      'Cross the finish line in 1st Place',
+      'Maintain high speed and deep slip through Heritage’s sweeping S-bends',
+      'Hit Ace or Legend rank by chaining multi-corner combos without crashing',
+      'Bank 19,500+ Drift Score within 120 seconds',
     ],
-    proTip: 'Initiate drifts slightly early on wide S-bends to accumulate big drift seconds without scrubbing speed.',
-    description: 'Showcase surgical rally drift control down the Timberline serpentines and finish 1st.',
+    proTip: 'Feather throttle mid-slide on timber sweepers to carry momentum across multiple apexes.',
+    description: 'Closed-course rally-drift mastery down the Timberline serpentines.',
   },
   {
     id: 'm_5_5',
@@ -2543,7 +2550,7 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     tierRank: 4,
     order: 6,
     title: 'Silverton Iron-Man Triathlon',
-    type: 'drift_showdown',
+    type: 'circuit',
     modeTag: '4-Lap Triathlon',
     trackId: 'silverton_pass',
     environment: 'overcast_rain',
@@ -2647,18 +2654,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'midnight_neon',
     laps: 3,
     difficulty: 'Expert',
-    targetDriftSec: 10.0,
+    targetDriftScore: 22000,
+    driftTimeLimitSec: 126,
     aiTierBoost: 3,
     cashReward: 56000,
     bountyReward: 36500,
-    objectiveSummary: 'Win P1 AND hold 10.0s total Power-Slide Drift at Silverton',
+    objectiveSummary: 'Bank 22,000+ clean Drift Pts under Silverton neon lights',
     winRules: [
-      'Accumulate 10.0+ seconds of controlled Power Slide over 3 laps',
-      'Convert Drift Exit Boosts into tunnel-exit passes',
-      'Finish in 1st Place',
+      'Carry big speed and deep drift angles around midnight steelwork sweepers',
+      'Zero heavy wall hits — protect your 4x-5x multiplier until clean bank',
+      'Bank 22,000+ Drift Score before 126s expires',
     ],
-    proTip: 'Counter-steer slightly mid-drift to keep your forward speed up while still building drift seconds.',
-    description: 'Whip your rear tires sideways under neon steelwork lights for 10s+ total drift and P1.',
+    proTip: 'Counter-steer slightly mid-drift to keep forward speed high while multiplying points fast.',
+    description: 'Closed-course midnight drift test under neon steelwork lights — high score wins.',
   },
   {
     id: 'm_3_5',
@@ -2916,18 +2924,19 @@ export const NFS_MISSIONS: MissionDefinition[] = [
     environment: 'crimson_foundry',
     laps: 3,
     difficulty: 'Expert',
-    targetDriftSec: 12.0,
+    targetDriftScore: 24000,
+    driftTimeLimitSec: 132,
     aiTierBoost: 4,
     cashReward: 110000,
     bountyReward: 76000,
-    objectiveSummary: 'Win P1 AND hold 12.0s total Power-Slide Drift on the Summit',
+    objectiveSummary: 'Bank 24,000+ Legend Drift Pts on Blackridge Summit hairpins',
     winRules: [
-      'Slide cleanly through mountain hairpins for 12.0+ total drift seconds',
-      'Convert drift exit boosts to rocket down the observatory straights',
-      'Finish in 1st Place',
+      'Conquer mountain hairpins with continuous 4x-5x switchback drift chains',
+      'Bank cleanly before straightening or braking late into canyon walls',
+      'Reach 24,000+ Banked Drift Score within 132 seconds',
     ],
-    proTip: 'Tap handbrake entering the crimson-lit hairpins and power out under full boost.',
-    description: 'Twelve seconds of high-altitude drift fury under crimson twilight before facing Razor.',
+    proTip: 'Tap handbrake entering the crimson-lit hairpins and smoothly link S-bends for Legend rank.',
+    description: 'Rockport’s premier closed-course Drift Finale under crimson summit twilight.',
   },
   {
     id: 'm_1_5',
@@ -3310,23 +3319,47 @@ export function getDefaultCareerProfile(uid = 'guest', driverName = 'Street Race
   };
 }
 
+const BODY_STYLE_BASE_MASS_KG: Record<CarSpec['bodyStyle'], number> = {
+  exotic: 1340,
+  gtr: 1410,
+  coupe: 1390,
+  sedan: 1510,
+  muscle: 1610,
+};
+
 export function computeEffectiveStats(spec: CarSpec, cfg: GarageCarConfig) {
-  const topSpeedKmh = Math.round(
-    spec.baseTopSpeedKmh + (cfg.engineLevel - 1) * 14 + (cfg.turboLevel - 1) * 9,
-  );
-  const accel = Math.min(
-    100,
-    Math.round(spec.baseAccel + (cfg.engineLevel - 1) * 4 + (cfg.turboLevel - 1) * 6),
-  );
-  const handling = Math.min(
-    100,
-    Math.round(spec.baseHandling + (cfg.tiresLevel - 1) * 6),
-  );
-  const nitrous = Math.min(
-    100,
-    Math.round(spec.baseNitrous + (cfg.nitrousLevel - 1) * 7),
-  );
-  return { topSpeedKmh, accel, handling, nitrous };
+  const eng = Math.max(0, (cfg.engineLevel ?? 1) - 1);
+  const trb = Math.max(0, (cfg.turboLevel ?? 1) - 1);
+  const nos = Math.max(0, (cfg.nitrousLevel ?? 1) - 1);
+  const tir = Math.max(0, (cfg.tiresLevel ?? 1) - 1);
+
+  const baseMassKg = BODY_STYLE_BASE_MASS_KG[spec.bodyStyle] ?? 1420;
+  // Real upgrade trade-offs: bigger block/charger + intercooler + twin bottles add real mass,
+  // wide tires/downforce add aero drag, and extra boost taxes engine cooling unless cryo-cooled.
+  const weightKg = Math.round(baseMassKg + eng * 22 + trb * 14 + nos * 10 + tir * 6);
+  const weightMassMult = weightKg / baseMassKg;
+  const aeroDragTradeoff = 1 + tir * 0.035;
+
+  const topSpeedKmh = Math.round(spec.baseTopSpeedKmh + eng * 14 + trb * 9 - tir * 2);
+  const accel = Math.min(100, Math.round(spec.baseAccel + eng * 4 + trb * 6 - Math.floor(eng * 0.4)));
+  const handling = Math.min(100, Math.round(spec.baseHandling + tir * 6 - Math.floor(eng * 0.5)));
+  const nitrous = Math.min(100, Math.round(spec.baseNitrous + nos * 7));
+  const gripRating = Math.min(100, Math.round(spec.baseHandling * 0.85 + tir * 7 - Math.floor(eng * 0.4)));
+  const coolingRating = Math.max(45, Math.min(100, Math.round(82 - eng * 4 - trb * 6 + nos * 7)));
+  const coolingStageMult = 0.72 + (coolingRating / 100) * 0.48;
+
+  return {
+    topSpeedKmh,
+    accel,
+    handling,
+    nitrous,
+    weightKg,
+    gripRating,
+    coolingRating,
+    weightMassMult,
+    aeroDragTradeoff,
+    coolingStageMult,
+  };
 }
 
 export function formatTimeMs(ms: number): string {

@@ -85,9 +85,12 @@ export interface CarVisualHandles {
   frontBumperGroup?: THREE.Group;
   rearBumperGroup?: THREE.Group;
   spoilerGroup?: THREE.Group;
+  ramBarGroup?: THREE.Group;
   paintHex: string;
   bodyMaterials: THREE.Material[];
   rimMaterials: THREE.MeshStandardMaterial[];
+  headlightMat: THREE.MeshStandardMaterial;
+  headlightBeamMat?: THREE.MeshBasicMaterial | null;
   brakeLightMat: THREE.MeshStandardMaterial;
   reverseLightMat: THREE.MeshStandardMaterial;
   rotorGlowMats: THREE.MeshStandardMaterial[];
@@ -154,6 +157,7 @@ interface BuildCarOptions {
   isRhino?: boolean;
   isTraffic?: boolean;
   isTrafficTruck?: boolean;
+  showRamBar?: boolean;
   upgradeLevels?: UpgradeVisualLevels;
   customConfig?: Partial<GarageCarConfig>;
 }
@@ -1138,11 +1142,12 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
     HEADLIGHT_TINT_OPTIONS.find((h) => h.id === headlightTint)?.colorHex ??
     '#FFFBEB';
 
+  let headlightBeamMat: THREE.MeshBasicMaterial | null = null;
   if (isPlayer) {
     const beamTex = getSharedHeadlightPoolTexture();
     const beamGeo = track(new THREE.PlaneGeometry(width * 3.8, 19));
     beamGeo.rotateX(-Math.PI / 2);
-    const beamMat = track(
+    headlightBeamMat = track(
       new THREE.MeshBasicMaterial({
         map: beamTex,
         color: new THREE.Color(headTintColor),
@@ -1152,7 +1157,7 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         depthWrite: false,
       }),
     );
-    const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+    const beamMesh = new THREE.Mesh(beamGeo, headlightBeamMat);
     beamMesh.position.set(0, 0.014, -length * 0.5 - 8.6);
     root.add(beamMesh);
   }
@@ -1342,6 +1347,7 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
   let frontBumperGroup: THREE.Group | undefined;
   let rearBumperGroup: THREE.Group | undefined;
   let spoilerGroup: THREE.Group | undefined;
+  let ramBarGroup: THREE.Group | undefined;
 
   let roofY = clearance + height;
 
@@ -1999,6 +2005,22 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
         });
       }
 
+      if (opts.isPlayer && !lowDetail) {
+        ramBarGroup = new THREE.Group();
+        const ramGeo = track(
+          bakeAndMerge([
+            { geo: new THREE.BoxGeometry(bw * 0.68, 0.065, 0.08), pos: [0, 0.18, -hl - 0.15 - fbPivotZ] },
+            { geo: new THREE.BoxGeometry(bw * 0.72, 0.065, 0.09), pos: [0, 0.02, -hl - 0.16 - fbPivotZ] },
+            { geo: new THREE.BoxGeometry(0.065, 0.34, 0.14), pos: [-bw * 0.22, 0.08, -hl - 0.11 - fbPivotZ] },
+            { geo: new THREE.BoxGeometry(0.065, 0.34, 0.14), pos: [bw * 0.22, 0.08, -hl - 0.11 - fbPivotZ] },
+          ]),
+        );
+        const ramMesh = new THREE.Mesh(ramGeo, carbonMat);
+        ramBarGroup.add(ramMesh);
+        ramBarGroup.visible = Boolean(opts.showRamBar);
+        frontBumperGroup.add(ramBarGroup);
+      }
+
       // Hinged Detachable Rear Bumper & Diffuser Assembly + Central F1 Rain Light
       rearBumperGroup = new THREE.Group();
       const rbPivotZ = hl - 0.12;
@@ -2653,9 +2675,12 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
     frontBumperGroup,
     rearBumperGroup,
     spoilerGroup,
+    ramBarGroup,
     paintHex,
     bodyMaterials: [paintMat, solidPaintMat],
     rimMaterials: [rimMat],
+    headlightMat,
+    headlightBeamMat,
     brakeLightMat,
     reverseLightMat,
     rotorGlowMats: lowDetail ? [] : [frontRotorMat, rearRotorMat],
@@ -2694,7 +2719,14 @@ export function applyCarVisualDamage(
   detachedFrontBumper: boolean,
   detachedRearBumper: boolean,
   detachedSpoiler: boolean,
+  wrecked = false,
 ): void {
+  if (visual.bodyMaterials.length > 0) {
+    const mat = visual.bodyMaterials[0] as THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+    if (mat && mat.color) {
+      mat.color.set(wrecked ? '#22262E' : visual.paintHex);
+    }
+  }
   // Preserve crisp chassis silhouette under moderate race contact; only subtle compression after heavy wrecks (>60%)
   const totalDmg = frontDmg * 0.45 + rearDmg * 0.3 + sideDmg * 0.25;
   if (totalDmg > 0.62) {

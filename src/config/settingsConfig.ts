@@ -124,7 +124,6 @@ export interface CameraModeSpec {
 export const CAMERA_MODE_ORDER: CameraMode[] = [
   'chase_far',
   'chase_wide',
-  'pov',
   'hood',
   'bumper',
   'chase_close',
@@ -176,35 +175,20 @@ export const CAMERA_MODE_SPECS: Record<CameraMode, CameraModeSpec> = {
     mountAhead: 0,
     mountY: 0,
   },
-  pov: {
-    id: 'pov',
-    label: 'Driver POV',
-    shortLabel: 'POV',
-    description: 'First-person roofline POV looking straight over your hood.',
-    isFirstPerson: true,
-    baseDist: 0,
-    speedDistAdd: 0,
-    baseHeight: 1.48,
-    lookAhead: 28,
-    lookY: 1.14,
-    baseFov: 74,
-    mountAhead: 0.52,
-    mountY: 1.48,
-  },
   hood: {
     id: 'hood',
-    label: 'Hood Cam',
-    shortLabel: 'HOOD',
-    description: 'Low forward hood view with wide apex & nose sightlines.',
+    label: 'Bonnet Cam',
+    shortLabel: 'BONNET',
+    description: 'Low forward bonnet view with wide apex & nose sightlines.',
     isFirstPerson: true,
     baseDist: 0,
     speedDistAdd: 0,
-    baseHeight: 1.06,
+    baseHeight: 1.08,
     lookAhead: 27,
     lookY: 0.90,
     baseFov: 71,
     mountAhead: 1.32,
-    mountY: 1.06,
+    mountY: 1.08,
   },
   bumper: {
     id: 'bumper',
@@ -224,6 +208,7 @@ export const CAMERA_MODE_SPECS: Record<CameraMode, CameraModeSpec> = {
 };
 
 export function normalizeCameraMode(v: unknown): CameraMode {
+  if (v === 'pov') return 'hood';
   return typeof v === 'string' && v in CAMERA_MODE_SPECS ? (v as CameraMode) : 'chase_far';
 }
 
@@ -443,10 +428,19 @@ export function loadDriverSettings(aeLookEnabled = false): PersistedDriverSettin
       mergedBindings.lookLeft = { ...defaults.controlBindings.lookLeft };
     }
 
+    const rawAssists = (parsed.assists ?? {}) as Partial<AssistSettings>;
+    const normalizedAssists: AssistSettings = {
+      abs: typeof rawAssists.abs === 'boolean' ? rawAssists.abs : preset.defaultAssists.abs,
+      racingLine:
+        typeof rawAssists.racingLine === 'boolean'
+          ? rawAssists.racingLine
+          : preset.defaultAssists.racingLine,
+    };
+
     return {
       handlingMode: mode,
       difficultyMode,
-      assists: { ...preset.defaultAssists, ...(parsed.assists ?? {}) },
+      assists: normalizedAssists,
       tuning: { ...preset.tuning, ...(parsed.tuning ?? {}) },
       aiSettings: { ...DEFAULT_AI_SETTINGS },
       weatherMode,

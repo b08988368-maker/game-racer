@@ -1,7 +1,8 @@
 import type { AiPersonality, AiSettings, RubberBandingMode } from '../config/aiConfig';
 import type { AssistSettings, HandlingMode, PhysicsTuningParams, SurfaceType } from '../config/physicsConfig';
 import type { ControlAction, ControlBindings, GraphicsQuality, TouchControlsMode } from '../config/settingsConfig';
-import type { ActiveWeatherState, WeatherMode } from '../config/weatherConfig';
+import type { ActiveWeatherState, DayTimePhaseLabel, WeatherMode } from '../config/weatherConfig';
+import type { DriftStyleRank } from '../three/driftScoring';
 
 export type {
   ActiveWeatherState,
@@ -10,6 +11,8 @@ export type {
   AssistSettings,
   ControlAction,
   ControlBindings,
+  DayTimePhaseLabel,
+  DriftStyleRank,
   GraphicsQuality,
   HandlingMode,
   PhysicsTuningParams,
@@ -25,6 +28,7 @@ export type RaceMode =
   | 'knockout'
   | 'tollbooth'
   | 'speedtrap'
+  | 'drift'
   | 'blacklist'
   | 'pursuit'
   | 'freeroam';
@@ -92,7 +96,7 @@ export type EngineSoundProfile =
   | 'flat6_gt'
   | 'electric_whine';
 
-export type CameraMode = 'chase_far' | 'chase_wide' | 'chase_close' | 'pov' | 'hood' | 'bumper';
+export type CameraMode = 'chase_far' | 'chase_wide' | 'chase_close' | 'hood' | 'bumper';
 export type GarageCameraPreset = 'orbit' | 'front' | 'side' | 'rear';
 
 export type PursuitState = 'none' | 'pursuit' | 'cooldown' | 'evaded' | 'busted';
@@ -133,6 +137,8 @@ export interface MissionDefinition {
   minHeat?: number;
   targetShortcuts?: number;
   targetDriftSec?: number;
+  targetDriftScore?: number;
+  driftTimeLimitSec?: number;
   targetNearMisses?: number;
   targetAirtimeSec?: number;
   targetSmashables?: number;
@@ -398,6 +404,17 @@ export interface RaceTelemetry {
   upcomingShortcut?: { label: string; side: 'left' | 'right'; distanceM: number } | null;
   driftHoldSec?: number;
   driftComboScore?: number;
+  drift?: {
+    bankedScore: number;
+    targetScore: number;
+    atRiskScore: number;
+    multiplier: number;
+    rank: DriftStyleRank;
+    timeLeftMs: number;
+    impactsShredded: number;
+    cleanBankedChains: number;
+    transitionGracePct: number;
+  };
   speedTrapFlash?: boolean;
   gridRevRpm?: number; // 0..1 during countdown grid revving
   slingshotCharge?: number; // 0..100
@@ -430,8 +447,23 @@ export interface RaceTelemetry {
   lastWinMarginSec?: number | null;
   weatherState?: ActiveWeatherState;
   roadWetness?: number;
+  timeOfDayPhase?: number;
+  clockLabel?: string;
+  dayPhaseLabel?: DayTimePhaseLabel;
+  darknessFactor?: number;
   damagePercent?: number;
   detachedPartsCount?: number;
+  damageSystems?: {
+    engine: number;
+    steering: number;
+    brakes: number;
+    radiator: number;
+    tyres: number;
+    body: number;
+    coolantTemp: number;
+  };
+  damageWarning?: string | null;
+  inServiceBay?: boolean;
   policeLosActive?: boolean;
   inCooldownZone?: boolean;
   helicopterActive?: boolean;
@@ -466,6 +498,11 @@ export interface RaceResult {
   highestHeat: number;
   shortcutsTaken?: number;
   driftTimeTotalSec?: number;
+  driftBankedScore?: number;
+  driftTargetScore?: number;
+  driftRank?: DriftStyleRank;
+  driftImpactsShredded?: number;
+  driftCleanBonusCash?: number;
   airTimeTotalSec?: number;
   smashablesHit?: number;
   nearMissCount?: number;

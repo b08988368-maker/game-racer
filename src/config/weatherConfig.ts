@@ -1,6 +1,15 @@
 export type WeatherMode = 'auto' | 'clear' | 'rain' | 'fog';
 export type ActiveWeatherState = 'clear' | 'rain' | 'fog';
 
+export type DayTimePhaseLabel = 'Dawn' | 'Morning' | 'Midday' | 'Afternoon' | 'Dusk' | 'Night';
+
+export interface DayClockInfo {
+  clockLabel: string;
+  phaseLabel: DayTimePhaseLabel;
+  darknessFactor: number; // 0 (bright midday) .. 1 (midnight)
+  hourFloat: number;
+}
+
 export interface WeatherSnapshot {
   activeWeather: ActiveWeatherState;
   rainIntensity: number; // 0..1
@@ -9,6 +18,7 @@ export interface WeatherSnapshot {
   timeOfDayPhase: number; // 0 (dawn) -> 0.33 (noon) -> 0.62 (dusk) -> 0.85 (midnight)
   sunIntensityScale: number;
   ambientBrightness: number;
+  darknessFactor: number; // 0..1
 }
 
 export const WEATHER_MODE_OPTIONS: { id: WeatherMode; label: string; desc: string }[] = [
@@ -53,6 +63,40 @@ export function getInitialTimePhaseForEnv(env: RaceEnvironmentId): number {
   }
 }
 
+export function formatClockAndPhase(timeOfDayPhase: number): DayClockInfo {
+  const norm = ((timeOfDayPhase % 1) + 1) % 1;
+  const hourFloat = (4.5 + norm * 24) % 24;
+  const wholeHours = Math.floor(hourFloat);
+  const mins = Math.floor((hourFloat - wholeHours) * 60);
+  const clockLabel = `${String(wholeHours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+
+  let phaseLabel: DayTimePhaseLabel;
+  if (hourFloat >= 5.0 && hourFloat < 7.5) {
+    phaseLabel = 'Dawn';
+  } else if (hourFloat >= 7.5 && hourFloat < 11.5) {
+    phaseLabel = 'Morning';
+  } else if (hourFloat >= 11.5 && hourFloat < 14.5) {
+    phaseLabel = 'Midday';
+  } else if (hourFloat >= 14.5 && hourFloat < 17.5) {
+    phaseLabel = 'Afternoon';
+  } else if (hourFloat >= 17.5 && hourFloat < 20.5) {
+    phaseLabel = 'Dusk';
+  } else {
+    phaseLabel = 'Night';
+  }
+
+  const sunWave = Math.sin((norm - 0.05) * Math.PI * 2);
+  const dayFactor = Math.max(0, Math.min(1, 0.52 + sunWave * 0.48));
+  const darknessFactor = Math.max(0, Math.min(1, 1 - dayFactor));
+
+  return {
+    clockLabel,
+    phaseLabel,
+    darknessFactor,
+    hourFloat,
+  };
+}
+
 /**
  * Zero-GC evaluator writing directly into `out` so the main render loop allocates nothing.
  */
@@ -76,6 +120,7 @@ export function evaluateWeatherAndTime(
   const dayFactor = Math.max(0, Math.min(1, 0.52 + sunWave * 0.48));
   out.sunIntensityScale = 0.42 + dayFactor * 0.72;
   out.ambientBrightness = 0.48 + dayFactor * 0.52;
+  out.darknessFactor = Math.max(0, Math.min(1, 1 - dayFactor));
 
   let targetRain = 0;
   let targetFog = 1.0;

@@ -4,7 +4,7 @@ import {
   REWIND_BUFFER_CAPACITY,
   REWIND_SAMPLE_HZ,
 } from '../config/aiConfig';
-import { CarSpec, RaceMode, TrackId } from '../types/game';
+import { CarSpec, GarageCarConfig, RaceMode, TrackId } from '../types/game';
 import { buildCarMesh, CarVisualHandles } from './carBuilder';
 
 export interface RewindRacerSnapshot {
@@ -41,6 +41,14 @@ export interface RewindRacerSnapshot {
   detachedFrontBumper: boolean;
   detachedRearBumper: boolean;
   detachedSpoiler: boolean;
+  dmgEngine: number;
+  dmgSteering: number;
+  dmgBrakes: number;
+  dmgRadiator: number;
+  dmgTyres: number;
+  dmgBody: number;
+  coolantTemp: number;
+  pullSign: -1 | 1;
 }
 
 export interface RewindCopSnapshot {
@@ -60,6 +68,12 @@ export interface RewindFrame {
   currentLapStartMs: number;
   tollboothTimeLeftMs: number;
   tollboothCheckpoint: number;
+  driftTimeLeftMs: number;
+  driftBankedScore: number;
+  driftAtRiskFloat: number;
+  driftMultiplier: number;
+  driftImpactsShredded: number;
+  driftCleanBankedChains: number;
   nitrous: number;
   speedbreaker: number;
   sessionBounty: number;
@@ -103,6 +117,14 @@ function createEmptyRacerSnap(): RewindRacerSnapshot {
     detachedFrontBumper: false,
     detachedRearBumper: false,
     detachedSpoiler: false,
+    dmgEngine: 0,
+    dmgSteering: 0,
+    dmgBrakes: 0,
+    dmgRadiator: 0,
+    dmgTyres: 0,
+    dmgBody: 0,
+    coolantTemp: 0.12,
+    pullSign: 1,
   };
 }
 
@@ -129,6 +151,12 @@ export class RewindRingBuffer {
         currentLapStartMs: 0,
         tollboothTimeLeftMs: 0,
         tollboothCheckpoint: 0,
+        driftTimeLeftMs: 0,
+        driftBankedScore: 0,
+        driftAtRiskFloat: 0,
+        driftMultiplier: 1,
+        driftImpactsShredded: 0,
+        driftCleanBankedChains: 0,
         nitrous: 100,
         speedbreaker: 100,
         sessionBounty: 0,
@@ -217,6 +245,7 @@ export interface GhostRunData {
   timeMs: number;
   bestLapMs: number;
   recordedAt: string;
+  customConfig?: Partial<GarageCarConfig>;
   frames: GhostFrame[];
 }
 
@@ -280,6 +309,7 @@ export function saveBestGhostIfFaster(
   timeMs: number,
   bestLapMs: number,
   frames: GhostFrame[],
+  customConfig?: Partial<GarageCarConfig>,
 ): { isNewRecord: boolean; data: GhostRunData | null } {
   if (frames.length < 8 || timeMs <= 0) {
     return { isNewRecord: false, data: null };
@@ -321,6 +351,7 @@ export function saveBestGhostIfFaster(
     timeMs: Math.round(timeMs),
     bestLapMs: Math.round(bestLapMs || timeMs),
     recordedAt: new Date().toISOString(),
+    customConfig,
     frames,
   };
   saveGhostData(nextData);
@@ -494,25 +525,41 @@ export function buildGhostCarMesh(
   shadowTexture: THREE.Texture,
   maxAnisotropy: number,
   isSoftwareGl: boolean,
+  customConfig?: Partial<GarageCarConfig>,
 ): CarVisualHandles {
+  const ghostPaint = customConfig?.paintHex ?? spec.defaultPaint ?? '#22D3EE';
   const handles = buildCarMesh({
     spec,
-    paintHex: '#22D3EE',
-    livery: 'clean',
-    rimStyle: 'chrome',
+    paintHex: ghostPaint,
+    livery: customConfig?.livery ?? spec.defaultLivery ?? 'clean',
+    rimStyle: customConfig?.rimStyle ?? 'chrome',
     shadowTexture,
     maxAnisotropy,
     isSoftwareGl,
+    upgradeLevels:
+      customConfig &&
+      customConfig.engineLevel !== undefined &&
+      customConfig.turboLevel !== undefined &&
+      customConfig.nitrousLevel !== undefined &&
+      customConfig.tiresLevel !== undefined
+        ? {
+            engineLevel: customConfig.engineLevel,
+            turboLevel: customConfig.turboLevel,
+            nitrousLevel: customConfig.nitrousLevel,
+            tiresLevel: customConfig.tiresLevel,
+          }
+        : undefined,
+    customConfig,
   });
 
   const ghostBodyMat = new THREE.MeshStandardMaterial({
-    color: '#22D3EE',
+    color: ghostPaint,
     emissive: '#06B6D4',
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.45,
     roughness: 0.25,
     metalness: 0.35,
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.38,
     depthWrite: false,
   });
 

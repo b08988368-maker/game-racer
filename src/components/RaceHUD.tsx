@@ -7,6 +7,8 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  CloudFog,
+  CloudRain,
   Eye,
   EyeOff,
   FastForward,
@@ -15,6 +17,7 @@ import {
   Ghost,
   History,
   MoreHorizontal,
+  Moon,
   Music,
   Pause,
   Radio,
@@ -23,6 +26,7 @@ import {
   ShieldAlert,
   SkipForward,
   Sliders,
+  Sun,
   Target,
   Volume2,
   VolumeX,
@@ -732,6 +736,45 @@ export const RaceHUD: React.FC<Props> = React.memo(({
                 </div>
               </div>
             )}
+            {(telemetry.clockLabel || telemetry.weatherState) && (
+              <div
+                data-testid="world-clock-weather-badge"
+                className="flex items-center justify-between gap-2 text-[9px] font-mono-tabular uppercase tracking-wider text-slate-300 border-b border-white/10 pb-1"
+              >
+                <span className="flex items-center gap-1 text-amber-200 font-bold">
+                  {telemetry.dayPhaseLabel === 'Night' || telemetry.dayPhaseLabel === 'Dusk' ? (
+                    <Moon className="w-2.5 h-2.5 text-indigo-300 shrink-0" />
+                  ) : (
+                    <Sun className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                  )}
+                  <span>{telemetry.clockLabel ?? '19:20'}</span>
+                  <span className="text-slate-400">·</span>
+                  <span>{telemetry.dayPhaseLabel ?? 'Dusk'}</span>
+                </span>
+                <span
+                  className={`flex items-center gap-1 font-bold ${
+                    telemetry.weatherState === 'rain'
+                      ? 'text-cyan-300'
+                      : telemetry.weatherState === 'fog'
+                        ? 'text-slate-200'
+                        : 'text-emerald-300'
+                  }`}
+                >
+                  {telemetry.weatherState === 'rain' ? (
+                    <CloudRain className="w-2.5 h-2.5 shrink-0" />
+                  ) : telemetry.weatherState === 'fog' ? (
+                    <CloudFog className="w-2.5 h-2.5 shrink-0" />
+                  ) : null}
+                  <span>
+                    {telemetry.weatherState === 'rain'
+                      ? 'RAIN'
+                      : telemetry.weatherState === 'fog'
+                        ? 'FOG'
+                        : 'CLEAR'}
+                  </span>
+                </span>
+              </div>
+            )}
             {mode === 'tollbooth' ? (
               <>
                 <div className="flex items-baseline gap-3">
@@ -799,6 +842,60 @@ export const RaceHUD: React.FC<Props> = React.memo(({
                   )}
                 </div>
               </>
+            ) : mode === 'drift' && telemetry.drift ? (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <div className="text-[9px] font-display uppercase tracking-wider text-slate-400">BANKED</div>
+                    <div
+                      className={`font-display text-xl font-bold font-mono-tabular leading-none ${
+                        telemetry.drift.bankedScore >= telemetry.drift.targetScore
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}
+                    >
+                      {telemetry.drift.bankedScore.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] font-display uppercase tracking-wider text-slate-400">TARGET</div>
+                    <div className="font-display text-base font-bold text-slate-200 font-mono-tabular leading-none">
+                      {telemetry.drift.targetScore.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] font-display uppercase tracking-wider text-slate-400">TIME</div>
+                    <div
+                      className={`font-display text-lg font-bold font-mono-tabular leading-none ${
+                        telemetry.drift.timeLeftMs <= 15000 ? 'text-red-400 animate-pulse' : 'text-white'
+                      }`}
+                    >
+                      {(telemetry.drift.timeLeftMs / 1000).toFixed(1)}s
+                    </div>
+                  </div>
+                </div>
+                <div className="h-1 bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full transition-[width] duration-100 ${
+                      telemetry.drift.bankedScore >= telemetry.drift.targetScore ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((telemetry.drift.bankedScore / Math.max(1, telemetry.drift.targetScore)) * 100),
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <div className="text-[10px] font-mono-tabular flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                  <span className="font-bold uppercase text-cyan-300">
+                    RANK {telemetry.drift.rank}
+                  </span>
+                  <span className={telemetry.drift.atRiskScore > 0 ? 'text-amber-300 font-bold' : 'text-slate-400'}>
+                    x{telemetry.drift.multiplier.toFixed(1)} · RISK +{telemetry.drift.atRiskScore.toLocaleString()}
+                  </span>
+                </div>
+              </>
             ) : mode !== 'pursuit' && mode !== 'freeroam' ? (
               <>
                 <div className="flex items-baseline gap-3">
@@ -861,41 +958,82 @@ export const RaceHUD: React.FC<Props> = React.memo(({
               </>
             )}
             {((telemetry.damagePercent ?? 0) > 0 ||
+              telemetry.inServiceBay ||
+              Boolean(telemetry.damageWarning) ||
               telemetry.shortcutsTaken > 0 ||
               (telemetry.overtakesCount ?? 0) > 0 ||
               (telemetry.lastSectorDeltaMs !== null &&
                 telemetry.lastSectorDeltaMs !== undefined &&
                 telemetry.lastSectorDeltaMs !== 0)) && (
-              <div className="text-[9px] font-mono-tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5">
-                {telemetry.shortcutsTaken > 0 && (
-                  <span className="text-emerald-400 font-bold">SHORTCUTS {telemetry.shortcutsTaken}</span>
-                )}
-                {(telemetry.overtakesCount ?? 0) > 0 && (
-                  <span className="text-cyan-300 font-bold">PASSES {telemetry.overtakesCount}</span>
-                )}
-                {telemetry.lastSectorDeltaMs !== null &&
-                  telemetry.lastSectorDeltaMs !== undefined &&
-                  telemetry.lastSectorDeltaMs !== 0 && (
+              <div className="text-[9px] font-mono-tabular space-y-1 pt-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {telemetry.shortcutsTaken > 0 && (
+                    <span className="text-emerald-400 font-bold">SHORTCUTS {telemetry.shortcutsTaken}</span>
+                  )}
+                  {(telemetry.overtakesCount ?? 0) > 0 && (
+                    <span className="text-cyan-300 font-bold">PASSES {telemetry.overtakesCount}</span>
+                  )}
+                  {telemetry.lastSectorDeltaMs !== null &&
+                    telemetry.lastSectorDeltaMs !== undefined &&
+                    telemetry.lastSectorDeltaMs !== 0 && (
+                      <span
+                        className={`font-bold ${
+                          telemetry.lastSectorDeltaMs < 0 ? 'text-emerald-400' : 'text-amber-300'
+                        }`}
+                      >
+                        SEC {telemetry.lastSectorDeltaMs < 0 ? '-' : '+'}
+                        {(Math.abs(telemetry.lastSectorDeltaMs) / 1000).toFixed(2)}S
+                      </span>
+                    )}
+                  {(telemetry.damagePercent ?? 0) > 0 && (
                     <span
-                      className={`font-bold ${
-                        telemetry.lastSectorDeltaMs < 0 ? 'text-emerald-400' : 'text-amber-300'
+                      className={`inline-flex items-center gap-1 font-bold ${
+                        (telemetry.damagePercent ?? 0) >= 65 ? 'text-red-400' : 'text-amber-300'
                       }`}
                     >
-                      SEC {telemetry.lastSectorDeltaMs < 0 ? '-' : '+'}
-                      {(Math.abs(telemetry.lastSectorDeltaMs) / 1000).toFixed(2)}S
+                      <Wrench className="w-2.5 h-2.5 inline" /> DMG {telemetry.damagePercent}%
+                      {(telemetry.damagePercent ?? 0) >= 65 &&
+                        (telemetry.aiDifficulty === 'Hard' || telemetry.aiDifficulty === 'Expert') &&
+                        ' · CRITICAL'}
                     </span>
                   )}
-                {(telemetry.damagePercent ?? 0) > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-1 font-bold ${
-                      (telemetry.damagePercent ?? 0) >= 65 ? 'text-red-400' : 'text-amber-300'
-                    }`}
-                  >
-                    <Wrench className="w-2.5 h-2.5 inline" /> DMG {telemetry.damagePercent}%
-                    {(telemetry.damagePercent ?? 0) >= 65 &&
-                      (telemetry.aiDifficulty === 'Hard' || telemetry.aiDifficulty === 'Expert') &&
-                      ' · CRITICAL'}
-                  </span>
+                  {telemetry.inServiceBay && (
+                    <span className="text-cyan-300 font-bold animate-pulse">
+                      SERVICE BAY · REPAIRING
+                    </span>
+                  )}
+                </div>
+                {telemetry.damageWarning && (
+                  <div className="text-[9px] font-bold uppercase tracking-wide text-red-300 bg-red-500/15 border border-red-400/35 px-1.5 py-0.5 leading-tight">
+                    {telemetry.damageWarning}
+                  </div>
+                )}
+                {telemetry.damageSystems && (telemetry.damagePercent ?? 0) >= 12 && (
+                  <div className="grid grid-cols-6 gap-1 text-[8px] font-mono-tabular uppercase">
+                    {(
+                      [
+                        ['ENG', telemetry.damageSystems.engine],
+                        ['RAD', telemetry.damageSystems.radiator],
+                        ['STR', telemetry.damageSystems.steering],
+                        ['BRK', telemetry.damageSystems.brakes],
+                        ['TYR', telemetry.damageSystems.tyres],
+                        ['BDY', telemetry.damageSystems.body],
+                      ] as const
+                    ).map(([label, pct]) => (
+                      <div
+                        key={label}
+                        className={`px-1 py-0.5 border text-center leading-none ${
+                          pct >= 55
+                            ? 'border-red-500/60 bg-red-500/15 text-red-300'
+                            : pct >= 25
+                              ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
+                              : 'border-white/10 bg-white/5 text-slate-400'
+                        }`}
+                      >
+                        {label} {pct}%
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
@@ -1747,6 +1885,7 @@ export const RaceHUD: React.FC<Props> = React.memo(({
 
         {/* Style / Drift / Draft Callout Chips (raised cleanly above left-thumb steering when touch controls are visible) */}
         {(telemetry.isDrifting ||
+          (mode === 'drift' && (telemetry.drift?.atRiskScore ?? 0) > 0) ||
           telemetry.isSlipstreaming ||
           telemetry.nearMissCombo > 1 ||
           telemetry.slingshotActive ||
@@ -1758,6 +1897,22 @@ export const RaceHUD: React.FC<Props> = React.memo(({
               showTouchControls ? (viewportFlags.isShort ? 'bottom-28' : 'bottom-40') : 'bottom-4'
             }`}
           >
+            {mode === 'drift' && telemetry.drift && telemetry.drift.atRiskScore > 0 && (
+              <div className="inline-flex flex-col gap-1 px-3 py-1.5 nfs-chamfer-sm nfs-carbon-bg border border-amber-400/70 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-white tabular-nums">
+                <div className="flex items-center gap-2">
+                  <span className="text-amber-300">AT-RISK +{telemetry.drift.atRiskScore.toLocaleString()}</span>
+                  <span className="px-1 bg-amber-400 text-black font-mono-tabular text-[10px]">
+                    x{telemetry.drift.multiplier.toFixed(1)}
+                  </span>
+                </div>
+                <div className="h-1 w-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 transition-[width] duration-75"
+                    style={{ width: `${Math.max(0, Math.min(100, telemetry.drift.transitionGracePct))}%` }}
+                  />
+                </div>
+              </div>
+            )}
             {((telemetry.styleComboMult ?? 1) > 1 || (telemetry.styleComboPoints ?? 0) > 0) && (
               <div className="inline-flex flex-col gap-1 px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-amber-400/50 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-white tabular-nums">
                 <div className="flex items-center gap-2">

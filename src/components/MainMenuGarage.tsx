@@ -20,6 +20,7 @@ import {
   Shield,
   ShieldAlert,
   SkipForward,
+  Sparkles,
   Target,
   Trophy,
   Volume2,
@@ -1074,6 +1075,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                             { id: 'knockout', title: 'Lap Knockout', desc: 'Last out · $24k', icon: Target },
                             { id: 'tollbooth', title: 'Tollbooth', desc: '8 gates clock', icon: Clock },
                             { id: 'speedtrap', title: 'Speedtrap', desc: 'Radar · $18.5k', icon: Gauge },
+                            { id: 'drift', title: 'Drift Mode', desc: 'Bank pts · No PD', icon: Sparkles },
                             { id: 'freeroam', title: 'Free Roam', desc: 'Shortcuts & traps', icon: Compass },
                             { id: 'pursuit', title: 'Pursuit', desc: 'Heat 1–5 RPD', icon: ShieldAlert },
                             {
@@ -1146,19 +1148,23 @@ export const MainMenuGarage: React.FC<Props> = ({
                         </span>
                         <button
                           type="button"
-                          disabled={selectedMode === 'pursuit' || selectedMode === 'freeroam'}
+                          disabled={selectedMode === 'pursuit' || selectedMode === 'freeroam' || selectedMode === 'drift'}
                           onClick={() => setPatrolsEnabled((v) => !v)}
                           className={`w-full py-1.5 px-2 nfs-chamfer-sm border text-xs font-display uppercase tracking-wider font-bold transition-colors cursor-pointer disabled:opacity-60 ${
-                            patrolsEnabled || selectedMode === 'pursuit' || selectedMode === 'freeroam'
-                              ? 'bg-red-500/18 border-red-500/55 text-red-200'
-                              : 'bg-[#11151E] border-white/18 text-slate-400'
+                            selectedMode === 'drift'
+                              ? 'bg-[#11151E] border-cyan-500/35 text-cyan-300'
+                              : patrolsEnabled || selectedMode === 'pursuit' || selectedMode === 'freeroam'
+                                ? 'bg-red-500/18 border-red-500/55 text-red-200'
+                                : 'bg-[#11151E] border-white/18 text-slate-400'
                           }`}
                         >
-                          {selectedMode === 'pursuit' || selectedMode === 'freeroam'
-                            ? 'Active (Mode)'
-                            : patrolsEnabled
-                              ? 'Patrols: ON'
-                              : 'Patrols: OFF'}
+                          {selectedMode === 'drift'
+                            ? 'Off (Drift)'
+                            : selectedMode === 'pursuit' || selectedMode === 'freeroam'
+                              ? 'Active (Mode)'
+                              : patrolsEnabled
+                                ? 'Patrols: ON'
+                                : 'Patrols: OFF'}
                         </button>
                       </div>
                     </div>
@@ -1281,7 +1287,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                               selectedMode === 'blacklist' ? targetRival.trackId : selectedTrack,
                               selectedMode === 'blacklist' ? targetRival : undefined,
                               selectedEnv,
-                              patrolsEnabled,
+                              selectedMode === 'drift' ? false : patrolsEnabled,
                             )
                           }
                           className="mt-3 w-full py-2.5 px-4 bg-amber-400 hover:bg-amber-300 disabled:bg-white/10 disabled:text-slate-500 text-black font-display uppercase tracking-wider font-bold text-sm nfs-chamfer-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
@@ -1563,7 +1569,12 @@ export const MainMenuGarage: React.FC<Props> = ({
                       <div className="max-h-[305px] overflow-y-auto pr-1 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular">
                           <span className="text-slate-300">
-                            Tier {activeSpec.tier} parts · Stage 4+ installs <strong className="text-amber-300">visible 3D aero, titanium exhausts &amp; twin NOS</strong>.
+                            Weight <strong className="text-white">{stats.weightKg} kg</strong> · Grip{' '}
+                            <strong className="text-emerald-300">{stats.gripRating}</strong> · Cooling{' '}
+                            <strong className={stats.coolingRating < 70 ? 'text-amber-300' : 'text-cyan-300'}>
+                              {stats.coolingRating}%
+                            </strong>{' '}
+                            · Stage 4+ installs <strong className="text-amber-300">visible 3D aero &amp; twin NOS</strong>.
                           </span>
                           {activeConfig.engineLevel >= MAX_UPGRADE_LEVEL &&
                             activeConfig.turboLevel >= MAX_UPGRADE_LEVEL &&
@@ -1580,25 +1591,25 @@ export const MainMenuGarage: React.FC<Props> = ({
                               {
                                 key: 'engineLevel',
                                 label: 'Engine Block',
-                                sub: 'Top Speed +14 km/h',
+                                sub: '+14 km/h · +22kg · -4% Cool',
                                 visualPerk: 'S4+: Quad Titanium Exhausts',
                               },
                               {
                                 key: 'turboLevel',
                                 label: 'Twin Turbo',
-                                sub: 'Acceleration +6',
+                                sub: '+6 Accel · +14kg · -6% Cool',
                                 visualPerk: 'S4+: Exposed Velocity Stacks',
                               },
                               {
                                 key: 'nitrousLevel',
-                                label: 'Nitrous Oxide',
-                                sub: 'Capacity & Recharge',
-                                visualPerk: 'S4+: Twin Cyan NOS & Purge',
+                                label: 'Nitrous + Cooler',
+                                sub: '+7 NOS & Cool · +10kg',
+                                visualPerk: 'S4+: Twin Cyan NOS & Intercooler',
                               },
                               {
                                 key: 'tiresLevel',
-                                label: 'Sport Tires',
-                                sub: 'Corner Grip +6',
+                                label: 'Sport Tires & Aero',
+                                sub: '+7 Grip · +6kg · -2 km/h Drag',
                                 visualPerk: 'S4+: GT Wing, Canards & Stance',
                               },
                             ] as const
@@ -2637,7 +2648,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                         selectedMode === 'blacklist' ? targetRival.trackId : selectedTrack,
                         selectedMode === 'blacklist' ? targetRival : undefined,
                         selectedEnv,
-                        patrolsEnabled,
+                        selectedMode === 'drift' ? false : patrolsEnabled,
                       );
                     } else {
                       onStartRace(
@@ -2645,7 +2656,7 @@ export const MainMenuGarage: React.FC<Props> = ({
                         focusedMission.trackId,
                         undefined,
                         focusedMission.environment,
-                        true,
+                        focusedMode !== 'drift',
                         focusedMission,
                       );
                     }
