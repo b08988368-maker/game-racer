@@ -802,6 +802,10 @@ function GameRoot() {
     engineRef.current?.setPaused(true);
   }, []);
   const handleFinishFreeroam = useCallback(() => engineRef.current?.finishFreeroamEarly(), []);
+  const handleTriggerJammer = useCallback(() => {
+    soundEngine.init();
+    engineRef.current?.triggerEmpJammer();
+  }, []);
   const handleTouchInput = useCallback(
     (
       key: 'throttle' | 'brake' | 'left' | 'right' | 'nitrous' | 'speedbreaker' | 'handbrake',
@@ -1072,6 +1076,7 @@ function GameRoot() {
           onSkipIntro={handleSkipIntro}
           onPause={handlePauseRace}
           onFinishFreeroam={handleFinishFreeroam}
+          onTriggerJammer={handleTriggerJammer}
           onTouchInput={handleTouchInput}
         />
       )}

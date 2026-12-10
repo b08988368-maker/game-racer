@@ -288,7 +288,7 @@ export interface LeaderboardEntry {
 export interface MinimapBlip {
   x: number;
   z: number;
-  type: 'player' | 'rival' | 'cop' | 'rhino' | 'cooldown' | 'breaker';
+  type: 'player' | 'rival' | 'cop' | 'rhino' | 'cooldown' | 'breaker' | 'boostpad' | 'pickup';
   heading?: number;
 }
 
@@ -467,6 +467,12 @@ export interface RaceTelemetry {
   policeLosActive?: boolean;
   inCooldownZone?: boolean;
   helicopterActive?: boolean;
+  chopperJammedTimer?: number;
+  jammerCharge?: number; // 0..100
+  jammerReady?: boolean;
+  jammerActiveTimer?: number;
+  pickupsCollected?: number;
+  activeEscapeHint?: string | null;
   takedownCamActive?: boolean;
   rearThreat?: {
     kind: 'rival' | 'cop' | 'rhino';

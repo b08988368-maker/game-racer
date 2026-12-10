@@ -31,8 +31,8 @@ export const AI_TUNING_CONFIG = {
 
   /** Catch-up speed boost strength when AI is behind the player (gap > 0). */
   RUBBER_STRENGTH: {
-    Easy: 0.16,
-    Medium: 0.18,
+    Easy: 0.10,
+    Medium: 0.12,
     Hard: 0.34,
     Expert: 0.42,
   } as Record<TrackDifficulty, number>,
@@ -106,17 +106,17 @@ export interface DifficultyAiProfile {
 export const DIFFICULTY_AI_PROFILES: Record<TrackDifficulty, DifficultyAiProfile> = {
   Easy: {
     label: 'Street Pack',
-    cornerConfidence: 1.04,
-    brakingPrecision: 1.09,
-    nosUsageBias: 1.75,
-    upgradeOffset: 1,
+    cornerConfidence: 0.86,
+    brakingPrecision: 0.88,
+    nosUsageBias: 0.55,
+    upgradeOffset: 0,
   },
   Medium: {
     label: 'Rockport Hunter',
-    cornerConfidence: 1.16,
-    brakingPrecision: 1.24,
-    nosUsageBias: 2.55,
-    upgradeOffset: 2,
+    cornerConfidence: 0.96,
+    brakingPrecision: 0.98,
+    nosUsageBias: 1.25,
+    upgradeOffset: 1,
   },
   Hard: {
     label: 'Blacklist Contender',
@@ -264,8 +264,8 @@ export function computeRubberBandTargetMultiplier(
     difficulty === 'Expert' || difficulty === 'Hard'
       ? 0.0
       : difficulty === 'Easy'
-        ? 0.20
-        : 0.06;
+        ? 0.48
+        : 0.24;
   const strength = boost < 0 ? baseStrength * aheadScale : baseStrength;
   return 1.0 + boost * strength;
 }
@@ -405,30 +405,30 @@ export const DYNAMIC_SCALING_PROFILES: Record<
   }
 > = {
   Easy: {
-    perfWeight: 0.58,
-    progressWeight: 0.42,
-    speedMin: 0.96,
-    speedMax: 1.035,
-    cornerMin: 0.96,
-    cornerMax: 1.06,
-    catchUpMin: 0.85,
-    catchUpMax: 1.28,
-    paceBonusMax: 0.04,
-    nosMin: 0.90,
-    nosMax: 1.25,
+    perfWeight: 0.55,
+    progressWeight: 0.45,
+    speedMin: 0.80,
+    speedMax: 0.88,
+    cornerMin: 0.80,
+    cornerMax: 0.88,
+    catchUpMin: 0.65,
+    catchUpMax: 1.02,
+    paceBonusMax: 0.012,
+    nosMin: 0.50,
+    nosMax: 0.80,
   },
   Medium: {
-    perfWeight: 0.62,
-    progressWeight: 0.38,
-    speedMin: 0.98,
-    speedMax: 1.055,
-    cornerMin: 0.98,
-    cornerMax: 1.09,
-    catchUpMin: 0.92,
-    catchUpMax: 1.40,
-    paceBonusMax: 0.065,
-    nosMin: 0.95,
-    nosMax: 1.35,
+    perfWeight: 0.60,
+    progressWeight: 0.40,
+    speedMin: 0.88,
+    speedMax: 0.95,
+    cornerMin: 0.88,
+    cornerMax: 0.96,
+    catchUpMin: 0.80,
+    catchUpMax: 1.16,
+    paceBonusMax: 0.028,
+    nosMin: 0.70,
+    nosMax: 1.00,
   },
   Hard: {
     perfWeight: 0.65,

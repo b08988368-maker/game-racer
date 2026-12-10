@@ -71,6 +71,27 @@ export interface ServiceBay {
   radius: number;
 }
 
+export interface TrackBoostPad {
+  id: number;
+  position: THREE.Vector3;
+  tangent: THREE.Vector3;
+  progress: number;
+  trackIdx: number;
+  cooldown: number;
+  padMat: THREE.MeshBasicMaterial;
+}
+
+export type TrackPickupKind = 'bounty' | 'nitrous' | 'repair' | 'jammer';
+
+export interface TrackPickup {
+  id: number;
+  kind: TrackPickupKind;
+  position: THREE.Vector3;
+  group: THREE.Group;
+  collected: boolean;
+  respawnTimer: number;
+}
+
 export interface TrackRamp {
   id: number;
   position: THREE.Vector3;
@@ -148,6 +169,8 @@ export interface BuiltTrack {
   pursuitBreakers: PursuitBreaker[];
   cooldownZones: CooldownZone[];
   serviceBays: ServiceBay[];
+  boostPads: TrackBoostPad[];
+  pickups: TrackPickup[];
   ramps: TrackRamp[];
   smashables: SmashableProp[];
   tollbooths: TollboothGate[];
@@ -383,24 +406,27 @@ function computeShortcutCorridor(
   let exitCutStartIdx = (endIdx - 5 + SAMPLE_COUNT) % SAMPLE_COUNT;
   const exitCutEndIdx = (endIdx + 4 + SAMPLE_COUNT) % SAMPLE_COUNT;
 
-  const scHalfW = 6.2;
-  const sInStart = samples[entryCutStartIdx];
-  const sOutEnd = samples[exitCutEndIdx];
+  const scStartFIdx = (entryCutStartIdx + 1) % SAMPLE_COUNT;
+  const scEndFIdx = (exitCutEndIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT;
+  const sScStart = samples[scStartFIdx];
+  const sScEnd = samples[scEndFIdx];
 
+  const scHalfW = 6.2;
   const mouthLat = roadHalfWidth + scHalfW - 0.65;
   const entryCenterLat = def.side * mouthLat;
-  const entryPos = sInStart.point.clone().addScaledVector(sInStart.right, entryCenterLat);
-  entryPos.y += 0.036 + entryCenterLat * Math.sin(sInStart.bankAngle);
+  const entryPos = sScStart.point.clone().addScaledVector(sScStart.right, entryCenterLat);
+  entryPos.y += 0.036 + entryCenterLat * Math.sin(sScStart.bankAngle);
 
   const exitCenterLat = def.side * mouthLat;
-  const exitPos = sOutEnd.point.clone().addScaledVector(sOutEnd.right, exitCenterLat);
-  exitPos.y += 0.036 + exitCenterLat * Math.sin(sOutEnd.bankAngle);
+  const exitPos = sScEnd.point.clone().addScaledVector(sScEnd.right, exitCenterLat);
+  exitPos.y += 0.036 + exitCenterLat * Math.sin(sScEnd.bankAngle);
 
   // Main deck outer edge = barrierHalfWidth + 2.4, shortcut deck outer edge = scHalfW + 2.2
   // Require at least 2.6m of air gap between decks so concrete walls/decks/guardrails NEVER collide
   const minSafeDeckDist = barrierHalfWidth + scHalfW + 7.2;
   const baseBypassDist = barrierHalfWidth + scHalfW + 9.2;
   const fullSpan = (exitCutEndIdx - entryCutStartIdx + SAMPLE_COUNT) % SAMPLE_COUNT;
+  const scSpan = (scEndFIdx - scStartFIdx + SAMPLE_COUNT) % SAMPLE_COUNT;
   const scSegs = 56;
 
   const sampleTrackAtFloat = (fIdx: number) => {
@@ -427,7 +453,7 @@ function computeShortcutCorridor(
 
   for (let j = 0; j <= scSegs; j++) {
     const u = j / scSegs;
-    const ref = sampleTrackAtFloat(entryCutStartIdx + u * fullSpan);
+    const ref = sampleTrackAtFloat(scStartFIdx + u * scSpan);
     pairedBase.push(ref);
 
     if (j === 0) {
@@ -605,8 +631,8 @@ function computeShortcutCorridor(
 
   // Synchronize main-track barrier cutout bounds with innerStartJ / innerEndJ so the main barrier
   // remains completely open across the entire merge wedge and never slices across the gore throat.
-  const targetEntrySpan = Math.max(9, Math.ceil((innerStartJ / scSegs) * fullSpan) + 1);
-  const targetExitSpan = Math.max(9, Math.ceil(((scSegs - innerEndJ) / scSegs) * fullSpan) + 1);
+  const targetEntrySpan = Math.max(9, Math.ceil((innerStartJ / scSegs) * scSpan) + 2);
+  const targetExitSpan = Math.max(9, Math.ceil(((scSegs - innerEndJ) / scSegs) * scSpan) + 2);
   const maxEachSpan = Math.max(9, Math.floor((fullSpan - 4) * 0.5));
   const entryCutSpan = Math.min(targetEntrySpan, maxEachSpan);
   const exitCutSpan = Math.min(targetExitSpan, maxEachSpan);
@@ -1147,6 +1173,7 @@ export function buildTrack(
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
+  let minTrackY = Infinity;
 
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const pt = spacedPts[i].clone();
@@ -1154,6 +1181,7 @@ export function buildTrack(
     if (pt.x > maxX) maxX = pt.x;
     if (pt.z < minZ) minZ = pt.z;
     if (pt.z > maxZ) maxZ = pt.z;
+    if (pt.y < minTrackY) minTrackY = pt.y;
 
     const prevPt = spacedPts[(i - 2 + SAMPLE_COUNT) % SAMPLE_COUNT];
     const nextPt = spacedPts[(i + 1) % SAMPLE_COUNT];
@@ -1550,7 +1578,9 @@ export function buildTrack(
     const scPierPts: { x: number; y: number; z: number; yaw: number; colH: number }[] = [];
 
     // Seamless gore merge apron + retaining side-skirt sealing triangular wedges at shortcut entry & exit
-    const fullSpan = (exitCutEndIdx - entryCutStartIdx + SAMPLE_COUNT) % SAMPLE_COUNT;
+    const scStartFIdx = (entryCutStartIdx + 1) % SAMPLE_COUNT;
+    const scEndFIdx = (exitCutEndIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT;
+    const scSpan = (scEndFIdx - scStartFIdx + SAMPLE_COUNT) % SAMPLE_COUNT;
     const sampleMainGoreEdge = (fIdx: number) => {
       const wrapped = ((fIdx % SAMPLE_COUNT) + SAMPLE_COUNT) % SAMPLE_COUNT;
       const i0 = Math.floor(wrapped) % SAMPLE_COUNT;
@@ -1720,6 +1750,77 @@ export function buildTrack(
     scMesh.receiveShadow = true;
     group.add(scMesh);
 
+    const buildMouthFlareApron = (edgeIdx: number, scEndJ: number, reverseWinding: boolean) => {
+      const es = samples[edgeIdx];
+      const bankSlope = Math.sin(es.bankAngle);
+      const innerLat = def.side * (roadHalfWidth - 0.12);
+      const outerLat = def.side * barrierHalfWidth;
+      const mainInX = es.point.x + es.right.x * innerLat;
+      const mainInY = es.point.y + 0.036 + innerLat * bankSlope;
+      const mainInZ = es.point.z + es.right.z * innerLat;
+      const mainOutX = es.point.x + es.right.x * outerLat;
+      const mainOutY = es.point.y + 0.048 + outerLat * bankSlope;
+      const mainOutZ = es.point.z + es.right.z * outerLat;
+
+      const scPt = scPts[scEndJ];
+      const scRgt = scRights[scEndJ];
+      const scBank = scEndJ === 0 ? entryBank : exitBank;
+      const scBankSlope = Math.sin(scBank);
+      const effHalfWL = scHalfW + (def.side > 0 ? 0.55 : 0);
+      const effHalfWR = scHalfW + (def.side < 0 ? 0.55 : 0);
+      const scInnerOff = -def.side * (def.side > 0 ? effHalfWL : effHalfWR);
+      const scOuterOff = def.side * (def.side > 0 ? effHalfWR : effHalfWL);
+      const scBaseY = scPt.y + 0.022;
+      const scInX = scPt.x + scRgt.x * scInnerOff;
+      const scInY = scBaseY + scInnerOff * scBankSlope;
+      const scInZ = scPt.z + scRgt.z * scInnerOff;
+      const scOutX = scPt.x + scRgt.x * scOuterOff;
+      const scOutY = scBaseY + scOuterOff * scBankSlope;
+      const scOutZ = scPt.z + scRgt.z * scOuterOff;
+
+      const baseV = goreApronVerts.length / 3;
+      goreApronVerts.push(
+        mainInX, mainInY, mainInZ,
+        mainOutX, mainOutY, mainOutZ,
+        scInX, scInY, scInZ,
+        scOutX, scOutY, scOutZ,
+      );
+      goreApronUvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+      if (!reverseWinding) {
+        goreApronIndices.push(baseV, baseV + 1, baseV + 2, baseV + 1, baseV + 3, baseV + 2);
+      } else {
+        goreApronIndices.push(baseV, baseV + 2, baseV + 1, baseV + 1, baseV + 2, baseV + 3);
+      }
+
+      // Connect outer main barrier end directly to shortcut outer wall so there is zero shoulder gap
+      const mainWallTopY = mainOutY + 1.35;
+      const mainWallBotY = mainOutY - 1.85;
+      const scWallTopY = scOutY + 1.35;
+      const scWallBotY = scOutY - 1.85;
+      const flareWallV = scWallVerts.length / 3;
+      scWallVerts.push(
+        mainOutX, mainWallBotY, mainOutZ,
+        mainOutX, mainWallTopY, mainOutZ,
+        scOutX, scWallBotY, scOutZ,
+        scOutX, scWallTopY, scOutZ,
+      );
+      scWallUvs.push(0, 0, 0, 1, 1, 0, 1, 1);
+      scWallIndices.push(flareWallV, flareWallV + 1, flareWallV + 2, flareWallV + 1, flareWallV + 3, flareWallV + 2);
+
+      const mainCapOutX = es.point.x + es.right.x * def.side * (barrierHalfWidth + 0.55);
+      const mainCapOutZ = es.point.z + es.right.z * def.side * (barrierHalfWidth + 0.55);
+      const scCapOutX = scPt.x + scRgt.x * def.side * (scHalfW + 0.55);
+      const scCapOutZ = scPt.z + scRgt.z * def.side * (scHalfW + 0.55);
+      const flareCapV = scCapVerts.length / 3;
+      scCapVerts.push(
+        mainCapOutX, mainWallTopY, mainCapOutZ,
+        mainOutX, mainWallTopY, mainOutZ,
+        scCapOutX, scWallTopY, scCapOutZ,
+        scOutX, scWallTopY, scOutZ,
+      );
+      scCapIndices.push(flareCapV, flareCapV + 1, flareCapV + 2, flareCapV + 1, flareCapV + 3, flareCapV + 2);
+    };
+
     const buildGoreWedge = (jStart: number, jEnd: number) => {
       const baseV = goreApronVerts.length / 3;
       const baseSkirtV = goreSkirtVerts.length / 3;
@@ -1740,7 +1841,7 @@ export function buildTrack(
         const sz = pt.z + rgt.z * innerOff;
         const deckBlend = j <= 4 || j >= scSegs - 4 ? 0.02 : 0.04;
         const sy = pt.y + deckBlend + innerOff * scBankSlope - 0.004;
-        const mainEdge = sampleMainGoreEdge(entryCutStartIdx + (j / scSegs) * fullSpan);
+        const mainEdge = sampleMainGoreEdge(scStartFIdx + (j / scSegs) * scSpan);
         goreApronVerts.push(mainEdge.x, mainEdge.y, mainEdge.z, sx, sy, sz);
         goreApronUvs.push(0, j * 0.45, 1, j * 0.45);
         goreSkirtVerts.push(
@@ -1769,8 +1870,10 @@ export function buildTrack(
       const endSkirt = baseSkirtV + count * 4;
       goreSkirtIndices.push(endSkirt, endSkirt + 2, endSkirt + 1, endSkirt + 1, endSkirt + 2, endSkirt + 3);
     };
+    buildMouthFlareApron(entryCutStartIdx, 0, false);
     buildGoreWedge(0, innerStartJ);
     buildGoreWedge(innerEndJ, scSegs);
+    buildMouthFlareApron(exitCutEndIdx, scSegs, true);
     if (goreApronIndices.length > 0) {
       const goreApronGeo = track(new THREE.BufferGeometry());
       goreApronGeo.setAttribute('position', new THREE.Float32BufferAttribute(goreApronVerts, 3));
@@ -1851,7 +1954,7 @@ export function buildTrack(
       const scPierGeo = track(new THREE.BoxGeometry(2.4, 1, 2.4));
       const scPiers = new THREE.InstancedMesh(scPierGeo, concreteStructMat, scPierPts.length);
       scPierPts.forEach((pp, idx) => {
-        addObstacle(pp.x, pp.y - pp.colH * 0.5, pp.z, 1.8, pp.colH + 1.0, 'pillar');
+        addObstacle(pp.x, pp.y - pp.colH * 0.5, pp.z, 1.8, Math.max(2, pp.colH - 0.2), 'pillar');
         dummy.position.set(pp.x, pp.y, pp.z);
         dummy.rotation.set(0, pp.yaw, 0);
         dummy.scale.set(1, pp.colH, 1);
@@ -1915,16 +2018,17 @@ export function buildTrack(
 
       if (eOrd === 0) {
         // Place entry beacon pylon strictly OUTSIDE the outer shortcut shoulder so nothing narrows the mouth
-        const outPylonLat = def.side * (roadHalfWidth + scHalfW * 2 + 0.25);
-        const px = es.point.x + es.right.x * outPylonLat;
-        const pz = es.point.z + es.right.z * outPylonLat;
-        const py = es.point.y + outPylonLat * Math.sin(es.bankAngle);
+        const scEntryPt = scPts[0];
+        const scEntryRgt = scRights[0];
+        const px = scEntryPt.x + scEntryRgt.x * def.side * (scHalfW + 1.15);
+        const pz = scEntryPt.z + scEntryRgt.z * def.side * (scHalfW + 1.15);
+        const py = scEntryPt.y;
         const pylon = new THREE.Mesh(entryPylonGeo, steelMat);
         pylon.position.set(px, py + 2.4, pz);
         const dome = new THREE.Mesh(entryDomeGeo, shortcutGlowMat);
         dome.position.set(px, py + 4.95, pz);
         group.add(pylon, dome);
-        addObstacle(px, py, pz, 0.65, 5.5, 'pylon');
+        addObstacle(px, py, pz, 0.55, 5.5, 'pylon');
       } else if (eOrd === 1) {
         const pyLat = def.side * (barrierHalfWidth + 0.75);
         const px = es.point.x + es.right.x * pyLat;
@@ -1984,10 +2088,10 @@ export function buildTrack(
       scArch.rotation.y = Math.atan2(-midScTan.x, -midScTan.z);
       const archPillarGeo = track(new THREE.BoxGeometry(0.55, 5.6, 0.55));
       const apL = new THREE.Mesh(archPillarGeo, steelMat);
-      apL.position.set(-scHalfW - 0.15, 2.8, 0);
+      apL.position.set(-scHalfW - 0.88, 2.8, 0);
       const apR = new THREE.Mesh(archPillarGeo, steelMat);
-      apR.position.set(scHalfW + 0.15, 2.8, 0);
-      const apTop = new THREE.Mesh(track(new THREE.BoxGeometry(scHalfW * 2 + 1.0, 0.5, 0.55)), steelMat);
+      apR.position.set(scHalfW + 0.88, 2.8, 0);
+      const apTop = new THREE.Mesh(track(new THREE.BoxGeometry(scHalfW * 2 + 2.3, 0.5, 0.55)), steelMat);
       apTop.position.set(0, 5.5, 0);
       const apGlow = new THREE.Mesh(track(new THREE.BoxGeometry(scHalfW * 1.75, 0.22, 0.32)), shortcutGlowMat);
       apGlow.position.set(0, 5.18, 0);
@@ -1995,13 +2099,13 @@ export function buildTrack(
       group.add(scArch);
       const archRightX = -midScTan.z;
       const archRightZ = midScTan.x;
-      addObstacle(midScPt.x - archRightX * (scHalfW + 0.15), midScPt.y, midScPt.z - archRightZ * (scHalfW + 0.15), 0.6, 5.6, 'pillar');
-      addObstacle(midScPt.x + archRightX * (scHalfW + 0.15), midScPt.y, midScPt.z + archRightZ * (scHalfW + 0.15), 0.6, 5.6, 'pillar');
+      addObstacle(midScPt.x - archRightX * (scHalfW + 0.88), midScPt.y, midScPt.z - archRightZ * (scHalfW + 0.88), 0.5, 5.6, 'pillar');
+      addObstacle(midScPt.x + archRightX * (scHalfW + 0.88), midScPt.y, midScPt.z + archRightZ * (scHalfW + 0.88), 0.5, 5.6, 'pillar');
     }
 
     const planks: ShortcutGatePlank[] = [];
     const postGeo = track(new THREE.BoxGeometry(0.5, 5.6, 0.5));
-    const beaconBarGeo = track(new THREE.BoxGeometry(scHalfW * 2 + 1.4, 0.48, 0.48));
+    const beaconBarGeo = track(new THREE.BoxGeometry(scHalfW * 2 + 2.3, 0.48, 0.48));
     const plankGeo1 = track(new THREE.BoxGeometry(scHalfW * 1.78, 0.42, 0.26));
     const plankGeo2 = track(new THREE.BoxGeometry(scHalfW * 1.78, 0.36, 0.26));
 
@@ -2019,13 +2123,13 @@ export function buildTrack(
       gateG.rotation.y = Math.atan2(-endSpec.tan.x, -endSpec.tan.z);
 
       const post1 = new THREE.Mesh(postGeo, shortcutCurbMat);
-      post1.position.set(-scHalfW - 0.3, 2.8, 0);
+      post1.position.set(-scHalfW - 0.88, 2.8, 0);
       const post2 = new THREE.Mesh(postGeo, shortcutCurbMat);
-      post2.position.set(scHalfW + 0.3, 2.8, 0);
+      post2.position.set(scHalfW + 0.88, 2.8, 0);
       const gRightX = -endSpec.tan.z;
       const gRightZ = endSpec.tan.x;
-      addObstacle(endSpec.pt.x - gRightX * (scHalfW + 0.3), endSpec.pt.y, endSpec.pt.z - gRightZ * (scHalfW + 0.3), 0.6, 5.6, 'pillar');
-      addObstacle(endSpec.pt.x + gRightX * (scHalfW + 0.3), endSpec.pt.y, endSpec.pt.z + gRightZ * (scHalfW + 0.3), 0.6, 5.6, 'pillar');
+      addObstacle(endSpec.pt.x - gRightX * (scHalfW + 0.88), endSpec.pt.y, endSpec.pt.z - gRightZ * (scHalfW + 0.88), 0.5, 5.6, 'pillar');
+      addObstacle(endSpec.pt.x + gRightX * (scHalfW + 0.88), endSpec.pt.y, endSpec.pt.z + gRightZ * (scHalfW + 0.88), 0.5, 5.6, 'pillar');
 
       const beaconBar = new THREE.Mesh(beaconBarGeo, shortcutGlowMat);
       beaconBar.position.set(0, 5.4, 0);
@@ -2412,7 +2516,11 @@ export function buildTrack(
   skirtGeo.rotateX(-Math.PI / 2);
   const skirtMat = track(new THREE.MeshStandardMaterial({ color: envTint.skirt, roughness: 0.96 }));
   const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-  skirtMesh.position.set(terrainCenterX, -2.6, terrainCenterZ);
+  const minAllTrackY = shortcuts.reduce(
+    (acc, sc) => Math.min(acc, sc.points.reduce((m, p) => Math.min(m, p.y), acc)),
+    minTrackY,
+  );
+  skirtMesh.position.set(terrainCenterX, Math.min(-6.5, minAllTrackY - 4.0), terrainCenterZ);
   group.add(skirtMesh);
 
   if (hasHarborBay) {
@@ -2514,10 +2622,18 @@ export function buildTrack(
     );
     curbUvs.push(0, vCoord * 2, 1, vCoord * 2, 0, vCoord * 2, 1, vCoord * 2);
 
+    const nextIdx = (i + 1) % SAMPLE_COUNT;
+    const skipLeftBarrier = leftBarrierCutout[sIdx] === 1 && leftBarrierCutout[nextIdx] === 1;
+    const skipRightBarrier = rightBarrierCutout[sIdx] === 1 && rightBarrierCutout[nextIdx] === 1;
+
     if (i < SAMPLE_COUNT) {
       const cBase = i * 4;
-      curbIndices.push(cBase, cBase + 1, cBase + 4, cBase + 1, cBase + 5, cBase + 4);
-      curbIndices.push(cBase + 2, cBase + 3, cBase + 6, cBase + 3, cBase + 7, cBase + 6);
+      if (!skipLeftBarrier) {
+        curbIndices.push(cBase, cBase + 1, cBase + 4, cBase + 1, cBase + 5, cBase + 4);
+      }
+      if (!skipRightBarrier) {
+        curbIndices.push(cBase + 2, cBase + 3, cBase + 6, cBase + 3, cBase + 7, cBase + 6);
+      }
     }
 
     const wallHL = yCurbOutL + 1.35;
@@ -2538,10 +2654,6 @@ export function buildTrack(
       -s.right.x, 0, -s.right.z,
     );
     barrierUvs.push(vCoord * 1.5, 0, vCoord * 1.5, 1, vCoord * 1.5, 0, vCoord * 1.5, 1);
-
-    const nextIdx = (i + 1) % SAMPLE_COUNT;
-    const skipLeftBarrier = leftBarrierCutout[sIdx] === 1 && leftBarrierCutout[nextIdx] === 1;
-    const skipRightBarrier = rightBarrierCutout[sIdx] === 1 && rightBarrierCutout[nextIdx] === 1;
 
     if (i < SAMPLE_COUNT) {
       const bBase = i * 4;
@@ -3100,7 +3212,7 @@ export function buildTrack(
         const colX = s.point.x + s.right.x * lat;
         const colZ = s.point.z + s.right.z * lat;
         const groundY = sampleTerrainInfo(colX, colZ).height;
-        const colTop = s.point.y - 1.4;
+        const colTop = s.point.y - Math.abs(roadHalfWidth * Math.sin(s.bankAngle)) - 1.55;
         const colBot = Math.min(groundY - 2.4, hasHarborBay ? -7.2 : -3.5);
         const colH = Math.max(4, colTop - colBot);
         addObstacle(colX, colBot, colZ, 1.85, colH, 'pillar');
@@ -3142,7 +3254,7 @@ export function buildTrack(
         const colX = s.point.x + s.right.x * lat;
         const colZ = s.point.z + s.right.z * lat;
         const groundY = sampleTerrainInfo(colX, colZ).height;
-        const colTop = s.point.y - 1.4;
+        const colTop = s.point.y - Math.abs(roadHalfWidth * Math.sin(s.bankAngle)) - 1.55;
         const colBot = Math.min(groundY - 2.2, -3.5);
         const colH = Math.max(4, colTop - colBot);
         addObstacle(colX, colBot, colZ, 1.85, colH, 'pillar');
@@ -3472,8 +3584,8 @@ export function buildTrack(
       portBeacon.position.set(0, tunHeight + 0.05, 1.62);
 
       pg.add(portL, portR, wingL, wingR, portTop, portBeacon);
-      addObstacle(ps.point.x - ps.right.x * (tunSpan + 0.45), ps.point.y - 1.2, ps.point.z - ps.right.z * (tunSpan + 0.45), 1.35, tunHeight + 3.2, 'monument');
-      addObstacle(ps.point.x + ps.right.x * (tunSpan + 0.45), ps.point.y - 1.2, ps.point.z + ps.right.z * (tunSpan + 0.45), 1.35, tunHeight + 3.2, 'monument');
+      addObstacle(ps.point.x - ps.right.x * (tunSpan + 0.55), ps.point.y - 1.2, ps.point.z - ps.right.z * (tunSpan + 0.55), 1.2, tunHeight + 3.2, 'monument');
+      addObstacle(ps.point.x + ps.right.x * (tunSpan + 0.55), ps.point.y - 1.2, ps.point.z + ps.right.z * (tunSpan + 0.55), 1.2, tunHeight + 3.2, 'monument');
 
       // Rugged rock massif boulders flanking tunnel portal mouths (strictly outside co-planar streets, shortcuts & underpasses)
       if (trackId !== 'downtown_labyrinth' && trackId !== 'silverton_pass') {
@@ -3537,7 +3649,7 @@ export function buildTrack(
     const towerSamples = [samples[Math.floor(SAMPLE_COUNT * 0.21)], samples[Math.floor(SAMPLE_COUNT * 0.29)]].filter(
       (ts) => {
         if (isNearShortcutPortal(ts.index, 6)) return false;
-        const latX = barrierHalfWidth + 1.5;
+        const latX = barrierHalfWidth + 1.85;
         for (const side of [-1, 1]) {
           const lx = ts.point.x + ts.right.x * side * latX;
           const lz = ts.point.z + ts.right.z * side * latX;
@@ -3556,7 +3668,7 @@ export function buildTrack(
     const towerLegGeo = track(new THREE.BoxGeometry(2.3, 54, 2.5));
     const towerCapGeo = track(new THREE.BoxGeometry(3.4, 1.8, 3.4));
     const caissonGeo = track(new THREE.BoxGeometry(6.8, 18, 7.6));
-    const crossBarGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 5.0, 2.1, 2.2));
+    const crossBarGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 5.6, 2.1, 2.2));
     const braceLen = Math.hypot(barrierHalfWidth * 2 + 2.8, 12);
     const braceGeo = track(new THREE.BoxGeometry(braceLen, 0.95, 0.95));
     const braceAngle = Math.atan2(12, barrierHalfWidth * 2 + 2.8);
@@ -3567,16 +3679,50 @@ export function buildTrack(
     const cableMat = track(new THREE.MeshStandardMaterial({ color: '#CBD5E1', metalness: 0.78, roughness: 0.28 }));
     const cableSegments: { a: THREE.Vector3; b: THREE.Vector3; radius: number }[] = [];
 
+    const isCableClearOfRoads = (a: THREE.Vector3, b: THREE.Vector3): boolean => {
+      const mainBlockSq = (barrierHalfWidth + 0.6) * (barrierHalfWidth + 0.6);
+      const cablePt = new THREE.Vector3();
+      for (let st = 1; st <= 14; st++) {
+        const frac = 0.08 + (st / 15) * 0.87;
+        cablePt.lerpVectors(a, b, frac);
+        for (let i = 0; i < SAMPLE_COUNT; i++) {
+          const sp = samples[i].point;
+          if (cablePt.y < sp.y - 1.5 || cablePt.y > sp.y + 7.2) continue;
+          const dx = cablePt.x - sp.x;
+          const dz = cablePt.z - sp.z;
+          if (dx * dx + dz * dz < mainBlockSq) return false;
+        }
+        for (let sc = 0; sc < shortcuts.length; sc++) {
+          const scObj = shortcuts[sc];
+          const scBlockSq = (scObj.halfWidth + 0.6) * (scObj.halfWidth + 0.6);
+          for (let j = 0; j < scObj.points.length; j++) {
+            const sp = scObj.points[j];
+            if (cablePt.y < sp.y - 1.5 || cablePt.y > sp.y + 7.2) continue;
+            const dx = cablePt.x - sp.x;
+            const dz = cablePt.z - sp.z;
+            if (dx * dx + dz * dz < scBlockSq) return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const pushCableIfClear = (a: THREE.Vector3, b: THREE.Vector3, radius: number) => {
+      if (isCableClearOfRoads(a, b)) {
+        cableSegments.push({ a, b, radius });
+      }
+    };
+
     towerSamples.forEach((s) => {
       reserveIdx(s.index);
       const tw = new THREE.Group();
       tw.position.set(s.point.x, s.point.y, s.point.z);
       tw.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
-      const latX = barrierHalfWidth + 1.5;
+      const latX = barrierHalfWidth + 1.85;
       placedStructures.push({ x: s.point.x - s.right.x * latX, z: s.point.z - s.right.z * latX, r: 4.5 });
       placedStructures.push({ x: s.point.x + s.right.x * latX, z: s.point.z + s.right.z * latX, r: 4.5 });
-      addObstacle(s.point.x - s.right.x * latX, s.point.y - 12, s.point.z - s.right.z * latX, 1.55, 56, 'monument');
-      addObstacle(s.point.x + s.right.x * latX, s.point.y - 12, s.point.z + s.right.z * latX, 1.55, 56, 'monument');
+      addObstacle(s.point.x - s.right.x * latX, s.point.y - 12, s.point.z - s.right.z * latX, 1.25, 56, 'monument');
+      addObstacle(s.point.x + s.right.x * latX, s.point.y - 12, s.point.z + s.right.z * latX, 1.25, 56, 'monument');
 
       const lL = new THREE.Mesh(towerLegGeo, steelMat);
       lL.position.set(-latX, 13, 0);
@@ -3626,7 +3772,7 @@ export function buildTrack(
             ds.point.y + 1.2,
             ds.point.z + ds.right.z * side * (barrierHalfWidth + 0.3),
           );
-          cableSegments.push({ a: topPt, b: botPt, radius: 0.14 });
+          pushCableIfClear(topPt, botPt, 0.14);
         });
       });
     });
@@ -3636,7 +3782,7 @@ export function buildTrack(
       const [tA, tB] = towerSamples;
       const span = ((tB.index - tA.index + SAMPLE_COUNT) % SAMPLE_COUNT);
       if (span > 10 && span < 120) {
-        const latX = barrierHalfWidth + 1.5;
+        const latX = barrierHalfWidth + 1.85;
         [-1, 1].forEach((side) => {
           let prevPt: THREE.Vector3 | null = null;
           const steps = 16;
@@ -3651,7 +3797,7 @@ export function buildTrack(
               cs.point.z + cs.right.z * side * latX,
             );
             if (prevPt) {
-              cableSegments.push({ a: prevPt, b: p, radius: 0.34 });
+              pushCableIfClear(prevPt, p, 0.34);
             }
             if (st > 1 && st < steps - 1 && st % 2 === 0) {
               const hangerBot = new THREE.Vector3(
@@ -3659,7 +3805,7 @@ export function buildTrack(
                 cs.point.y + 1.1,
                 cs.point.z + cs.right.z * side * (barrierHalfWidth + 0.3),
               );
-              cableSegments.push({ a: p, b: hangerBot, radius: 0.1 });
+              pushCableIfClear(p, hangerBot, 0.1);
             }
             prevPt = p;
           }
@@ -4143,23 +4289,23 @@ export function buildTrack(
       const pIdx = resolveClearIdx(prog, 8);
       reserveIdx(pIdx);
       const s = samples[pIdx];
-      const spLX = s.point.x - s.right.x * (barrierHalfWidth + 1.1);
-      const spLZ = s.point.z - s.right.z * (barrierHalfWidth + 1.1);
-      const spRX = s.point.x + s.right.x * (barrierHalfWidth + 1.1);
-      const spRZ = s.point.z + s.right.z * (barrierHalfWidth + 1.1);
+      const spLX = s.point.x - s.right.x * (barrierHalfWidth + 1.25);
+      const spLZ = s.point.z - s.right.z * (barrierHalfWidth + 1.25);
+      const spRX = s.point.x + s.right.x * (barrierHalfWidth + 1.25);
+      const spRZ = s.point.z + s.right.z * (barrierHalfWidth + 1.25);
       placedStructures.push({ x: spLX, z: spLZ, r: 3.0 });
       placedStructures.push({ x: spRX, z: spRZ, r: 3.0 });
-      addObstacle(spLX, s.point.y - 1.5, spLZ, 1.05, 15, 'pillar');
-      addObstacle(spRX, s.point.y - 1.5, spRZ, 1.05, 15, 'pillar');
+      addObstacle(spLX, s.point.y - 1.5, spLZ, 1.0, 15, 'pillar');
+      addObstacle(spRX, s.point.y - 1.5, spRZ, 1.0, 15, 'pillar');
       const pg = new THREE.Group();
       pg.position.copy(s.point);
       pg.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
       const postG = track(new THREE.BoxGeometry(1.5, 13.5, 1.5));
       const pL = new THREE.Mesh(postG, steelMat);
-      pL.position.set(-barrierHalfWidth - 1.1, 6.2, 0);
+      pL.position.set(-barrierHalfWidth - 1.25, 6.2, 0);
       const pR = new THREE.Mesh(postG, steelMat);
-      pR.position.set(barrierHalfWidth + 1.1, 6.2, 0);
-      const spanW = barrierHalfWidth * 2 + 4.5;
+      pR.position.set(barrierHalfWidth + 1.25, 6.2, 0);
+      const spanW = barrierHalfWidth * 2 + 4.8;
       const pipeGeo = track(new THREE.CylinderGeometry(1.05, 1.05, spanW, 12));
       pipeGeo.rotateZ(Math.PI / 2);
       const pipe1 = new THREE.Mesh(pipeGeo, foundryMat);
@@ -4273,23 +4419,23 @@ export function buildTrack(
       const aIdx = resolveClearIdx(prog, 8);
       reserveIdx(aIdx);
       const s = samples[aIdx];
-      const hLX = s.point.x - s.right.x * (barrierHalfWidth + 0.3);
-      const hLZ = s.point.z - s.right.z * (barrierHalfWidth + 0.3);
-      const hRX = s.point.x + s.right.x * (barrierHalfWidth + 0.3);
-      const hRZ = s.point.z + s.right.z * (barrierHalfWidth + 0.3);
+      const hLX = s.point.x - s.right.x * (barrierHalfWidth + 0.72);
+      const hLZ = s.point.z - s.right.z * (barrierHalfWidth + 0.72);
+      const hRX = s.point.x + s.right.x * (barrierHalfWidth + 0.72);
+      const hRZ = s.point.z + s.right.z * (barrierHalfWidth + 0.72);
       placedStructures.push({ x: hLX, z: hLZ, r: 3.2 });
       placedStructures.push({ x: hRX, z: hRZ, r: 3.2 });
-      addObstacle(hLX, s.point.y - 1.5, hLZ, 0.9, 13, 'monument');
-      addObstacle(hRX, s.point.y - 1.5, hRZ, 0.9, 13, 'monument');
+      addObstacle(hLX, s.point.y - 1.5, hLZ, 0.62, 13, 'monument');
+      addObstacle(hRX, s.point.y - 1.5, hRZ, 0.62, 13, 'monument');
       const ag = new THREE.Group();
       ag.position.copy(s.point);
       ag.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
       const post = track(new THREE.BoxGeometry(1.2, 11.4, 1.4));
       const pL = new THREE.Mesh(post, timberMat);
-      pL.position.set(-barrierHalfWidth - 0.3, 4.7, 0);
+      pL.position.set(-barrierHalfWidth - 0.72, 4.7, 0);
       const pR = new THREE.Mesh(post, timberMat);
-      pR.position.set(barrierHalfWidth + 0.3, 4.7, 0);
-      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2.8, 1.5, 4.4)), timberMat);
+      pR.position.set(barrierHalfWidth + 0.72, 4.7, 0);
+      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 3.4, 1.5, 4.4)), timberMat);
       beam.position.set(0, 10.2, 0);
       const pitchL = new THREE.Mesh(track(new THREE.BoxGeometry(barrierHalfWidth + 2.4, 0.45, 5.2)), trussSlateMat);
       pitchL.position.set(-(barrierHalfWidth + 1.2) * 0.5, 11.8, 0);
@@ -4309,23 +4455,23 @@ export function buildTrack(
       const aIdx = resolveClearIdx(prog, 8);
       reserveIdx(aIdx);
       const s = samples[aIdx];
-      const cLX = s.point.x - s.right.x * (barrierHalfWidth + 0.3);
-      const cLZ = s.point.z - s.right.z * (barrierHalfWidth + 0.3);
-      const cRX = s.point.x + s.right.x * (barrierHalfWidth + 0.3);
-      const cRZ = s.point.z + s.right.z * (barrierHalfWidth + 0.3);
+      const cLX = s.point.x - s.right.x * (barrierHalfWidth + 0.72);
+      const cLZ = s.point.z - s.right.z * (barrierHalfWidth + 0.72);
+      const cRX = s.point.x + s.right.x * (barrierHalfWidth + 0.72);
+      const cRZ = s.point.z + s.right.z * (barrierHalfWidth + 0.72);
       placedStructures.push({ x: cLX, z: cLZ, r: 3.2 });
       placedStructures.push({ x: cRX, z: cRZ, r: 3.2 });
-      addObstacle(cLX, s.point.y - 1.5, cLZ, 0.9, 13, 'monument');
-      addObstacle(cRX, s.point.y - 1.5, cRZ, 0.9, 13, 'monument');
+      addObstacle(cLX, s.point.y - 1.5, cLZ, 0.62, 13, 'monument');
+      addObstacle(cRX, s.point.y - 1.5, cRZ, 0.62, 13, 'monument');
       const archG = new THREE.Group();
       archG.position.copy(s.point);
       archG.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
       const sidePost = track(new THREE.BoxGeometry(1.15, 11.6, 1.2));
       const pL = new THREE.Mesh(sidePost, timberMat);
-      pL.position.set(-barrierHalfWidth - 0.3, 4.8, 0);
+      pL.position.set(-barrierHalfWidth - 0.72, 4.8, 0);
       const pR = new THREE.Mesh(sidePost, timberMat);
-      pR.position.set(barrierHalfWidth + 0.3, 4.8, 0);
-      const topBeam = new THREE.Mesh(track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2.4, 1.4, 1.4)), timberMat);
+      pR.position.set(barrierHalfWidth + 0.72, 4.8, 0);
+      const topBeam = new THREE.Mesh(track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 3.0, 1.4, 1.4)), timberMat);
       topBeam.position.set(0, 10.2, 0);
       const kneeGeo = track(new THREE.BoxGeometry(4.2, 0.65, 0.75));
       const kneeL = new THREE.Mesh(kneeGeo, timberMat);
@@ -4458,22 +4604,22 @@ export function buildTrack(
 
   const pillarGeo = track(new THREE.BoxGeometry(1.1, 9.2, 1.1));
   const pLeft = new THREE.Mesh(pillarGeo, steelMat);
-  pLeft.position.set(-barrierHalfWidth - 0.3, 4.6, 0);
+  pLeft.position.set(-barrierHalfWidth - 0.72, 4.6, 0);
   const pRight = new THREE.Mesh(pillarGeo, steelMat);
-  pRight.position.set(barrierHalfWidth + 0.3, 4.6, 0);
+  pRight.position.set(barrierHalfWidth + 0.72, 4.6, 0);
   addObstacle(
-    startSample.point.x - startSample.right.x * (barrierHalfWidth + 0.3),
+    startSample.point.x - startSample.right.x * (barrierHalfWidth + 0.72),
     startSample.point.y,
-    startSample.point.z - startSample.right.z * (barrierHalfWidth + 0.3),
-    0.85,
+    startSample.point.z - startSample.right.z * (barrierHalfWidth + 0.72),
+    0.62,
     9.5,
     'pillar',
   );
   addObstacle(
-    startSample.point.x + startSample.right.x * (barrierHalfWidth + 0.3),
+    startSample.point.x + startSample.right.x * (barrierHalfWidth + 0.72),
     startSample.point.y,
-    startSample.point.z + startSample.right.z * (barrierHalfWidth + 0.3),
-    0.85,
+    startSample.point.z + startSample.right.z * (barrierHalfWidth + 0.72),
+    0.62,
     9.5,
     'pillar',
   );
@@ -4484,9 +4630,9 @@ export function buildTrack(
   );
   const pillarLedGeo = track(new THREE.BoxGeometry(0.18, 7.6, 1.18));
   const ledL = new THREE.Mesh(pillarLedGeo, pillarLedMat);
-  ledL.position.set(-barrierHalfWidth + 0.28, 4.5, 0);
+  ledL.position.set(-barrierHalfWidth - 0.14, 4.5, 0);
   const ledR = new THREE.Mesh(pillarLedGeo, pillarLedMat);
-  ledR.position.set(barrierHalfWidth - 0.28, 4.5, 0);
+  ledR.position.set(barrierHalfWidth + 0.14, 4.5, 0);
 
   const finishLineTex = track(createCheckeredFinishLineTexture(maxAnisotropy));
   finishLineTex.repeat.set(Math.max(1, Math.round(roadHalfWidth / 6.5)), 1);
@@ -4500,11 +4646,11 @@ export function buildTrack(
     }),
   );
   const finL = new THREE.Mesh(flagFinGeo, flagFinMat);
-  finL.position.set(-barrierHalfWidth - 0.3, 10.4, 0);
+  finL.position.set(-barrierHalfWidth - 0.72, 10.4, 0);
   const finR = new THREE.Mesh(flagFinGeo, flagFinMat);
-  finR.position.set(barrierHalfWidth + 0.3, 10.4, 0);
+  finR.position.set(barrierHalfWidth + 0.72, 10.4, 0);
 
-  const trussGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2.4, 2.4, 1.2));
+  const trussGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 3.0, 2.4, 1.2));
   const bannerTex = track(createStartBannerTexture(maxAnisotropy));
   const bannerMat = track(
     new THREE.MeshStandardMaterial({
@@ -4610,7 +4756,7 @@ export function buildTrack(
     { prog: 0.43, title: 'ROCKPORT EXPRESSWAY', sub: 'PURSUIT INTERCEPT ZONE' },
     { prog: 0.88, title: 'FINISH SECTOR AHEAD', sub: 'MAINTAIN APEX SPEED' },
   ];
-  const hwBeamGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2, 0.48, 0.48));
+  const hwBeamGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2.8, 0.48, 0.48));
   const hwSignGeo = track(new THREE.BoxGeometry(10.8, 3.6, 0.32));
 
   signSpecs.forEach((sp) => {
@@ -4622,11 +4768,11 @@ export function buildTrack(
     sg.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
 
     const pL = new THREE.Mesh(pillarGeo, steelMat);
-    pL.position.set(-barrierHalfWidth - 0.3, 4.5, 0);
+    pL.position.set(-barrierHalfWidth - 0.72, 4.5, 0);
     const pR = new THREE.Mesh(pillarGeo, steelMat);
-    pR.position.set(barrierHalfWidth + 0.3, 4.5, 0);
-    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 0.3), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 0.3), 0.85, 9.5, 'pillar');
-    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 0.3), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 0.3), 0.85, 9.5, 'pillar');
+    pR.position.set(barrierHalfWidth + 0.72, 4.5, 0);
+    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 0.72), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 0.72), 0.62, 9.5, 'pillar');
+    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 0.72), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 0.72), 0.62, 9.5, 'pillar');
     const beam = new THREE.Mesh(hwBeamGeo, steelMat);
     beam.position.set(0, 8.2, 0);
 
@@ -4680,7 +4826,7 @@ export function buildTrack(
   const trapProgs = [0.13, 0.52, 0.82];
   const trapTargets = [175, 215, 195];
   const trapPostGeo = track(new THREE.BoxGeometry(0.42, 5.8, 0.42));
-  const trapBarGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2, 0.45, 0.45));
+  const trapBarGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 1.4, 0.45, 0.45));
 
   trapProgs.forEach((prog, i) => {
     const idx = resolveClearIdx(prog, 10);
@@ -4691,11 +4837,11 @@ export function buildTrack(
     trapG.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
 
     const postL = new THREE.Mesh(trapPostGeo, steelMat);
-    postL.position.set(-barrierHalfWidth, 2.9, 0);
+    postL.position.set(-barrierHalfWidth - 0.65, 2.9, 0);
     const postR = new THREE.Mesh(trapPostGeo, steelMat);
-    postR.position.set(barrierHalfWidth, 2.9, 0);
-    addObstacle(s.point.x - s.right.x * barrierHalfWidth, s.point.y, s.point.z - s.right.z * barrierHalfWidth, 0.5, 6.0, 'pillar');
-    addObstacle(s.point.x + s.right.x * barrierHalfWidth, s.point.y, s.point.z + s.right.z * barrierHalfWidth, 0.5, 6.0, 'pillar');
+    postR.position.set(barrierHalfWidth + 0.65, 2.9, 0);
+    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 0.65), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 0.65), 0.45, 6.0, 'pillar');
+    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 0.65), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 0.65), 0.45, 6.0, 'pillar');
 
     const flashMat = track(
       new THREE.MeshStandardMaterial({
@@ -4737,7 +4883,7 @@ export function buildTrack(
   // --- 8. Tollbooth Checkpoint Arches ---
   const tollbooths: TollboothGate[] = [];
   const tollPostGeo = track(new THREE.BoxGeometry(0.7, 6.8, 1.4));
-  const tollRoofGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 1.4, 1.1, 2.1));
+  const tollRoofGeo = track(new THREE.BoxGeometry(barrierHalfWidth * 2 + 2.6, 1.1, 2.1));
   const tollBeaconGeo = track(new THREE.BoxGeometry(roadHalfWidth * 1.85, 0.25, 0.45));
 
   tollProgs.forEach((prog, idx) => {
@@ -4755,18 +4901,18 @@ export function buildTrack(
     );
 
     const pL = new THREE.Mesh(tollPostGeo, steelMat);
-    pL.position.set(-barrierHalfWidth, 3.4, 0);
+    pL.position.set(-barrierHalfWidth - 0.65, 3.4, 0);
     const pR = new THREE.Mesh(tollPostGeo, steelMat);
-    pR.position.set(barrierHalfWidth, 3.4, 0);
+    pR.position.set(barrierHalfWidth + 0.65, 3.4, 0);
     const kioskGeo = track(new THREE.BoxGeometry(1.4, 3.4, 3.4));
     const boothL = new THREE.Mesh(kioskGeo, steelMat);
-    boothL.position.set(-barrierHalfWidth - 1.25, 1.7, 0);
+    boothL.position.set(-barrierHalfWidth - 1.65, 1.7, 0);
     const boothR = new THREE.Mesh(kioskGeo, steelMat);
-    boothR.position.set(barrierHalfWidth + 1.25, 1.7, 0);
-    addObstacle(s.point.x - s.right.x * barrierHalfWidth, s.point.y, s.point.z - s.right.z * barrierHalfWidth, 0.78, 7.0, 'kiosk');
-    addObstacle(s.point.x + s.right.x * barrierHalfWidth, s.point.y, s.point.z + s.right.z * barrierHalfWidth, 0.78, 7.0, 'kiosk');
-    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 1.25), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 1.25), 1.15, 4.0, 'kiosk');
-    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 1.25), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 1.25), 1.15, 4.0, 'kiosk');
+    boothR.position.set(barrierHalfWidth + 1.65, 1.7, 0);
+    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 0.65), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 0.65), 0.45, 7.0, 'kiosk');
+    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 0.65), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 0.65), 0.45, 7.0, 'kiosk');
+    addObstacle(s.point.x - s.right.x * (barrierHalfWidth + 1.65), s.point.y, s.point.z - s.right.z * (barrierHalfWidth + 1.65), 0.9, 4.0, 'kiosk');
+    addObstacle(s.point.x + s.right.x * (barrierHalfWidth + 1.65), s.point.y, s.point.z + s.right.z * (barrierHalfWidth + 1.65), 0.9, 4.0, 'kiosk');
     const roof = new THREE.Mesh(tollRoofGeo, steelMat);
     roof.position.set(0, 6.9, 0);
     const beacon = new THREE.Mesh(tollBeaconGeo, bMat);
@@ -4987,21 +5133,26 @@ export function buildTrack(
   // --- 11. Pursuit Breakers (Conflict-Checked Outside Tunnels & Shortcuts & Viaduct Bridges) ---
   const pursuitBreakers: PursuitBreaker[] = [];
   const breakerSpecs = [
-    { prog: 0.21, side: 1 },
-    { prog: 0.47, side: -1 },
-    { prog: 0.72, side: 1 },
-    { prog: 0.91, side: -1 },
+    { prog: 0.14, side: 1 },
+    { prog: 0.30, side: -1 },
+    { prog: 0.47, side: 1 },
+    { prog: 0.64, side: -1 },
+    { prog: 0.79, side: 1 },
+    { prog: 0.92, side: -1 },
   ];
 
   const hazardMat = track(new THREE.MeshStandardMaterial({ color: '#F59E0B', roughness: 0.42, metalness: 0.35 }));
+  const breakerNeonMat = track(
+    new THREE.MeshBasicMaterial({ color: '#FACC15', transparent: true, opacity: 0.92 }),
+  );
   const scaffoldMat = track(new THREE.MeshStandardMaterial({ color: '#94A3B8', metalness: 0.72, roughness: 0.32 }));
   const legGeo = track(new THREE.CylinderGeometry(0.22, 0.26, 5.4, 8));
   const tankGeo = track(new THREE.CylinderGeometry(2.2, 2.2, 2.8, 14));
 
-  const hazardRingGeo = track(new THREE.RingGeometry(2.4, 3.2, 20));
+  const hazardRingGeo = track(new THREE.RingGeometry(2.4, 3.35, 20));
   hazardRingGeo.rotateX(-Math.PI / 2);
   const hazardRingMat = track(
-    new THREE.MeshBasicMaterial({ color: '#F59E0B', transparent: true, opacity: 0.75, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: '#F59E0B', transparent: true, opacity: 0.82, depthWrite: false }),
   );
 
   breakerSpecs.forEach((spec, i) => {
@@ -5022,15 +5173,18 @@ export function buildTrack(
     leg2.position.set(0, 2.7, 1.2);
     const tank = new THREE.Mesh(tankGeo, scaffoldMat);
     tank.position.set(0, 6.2, 0);
-    const ring = new THREE.Mesh(track(new THREE.TorusGeometry(2.25, 0.16, 8, 16)), hazardMat);
+    const ring = new THREE.Mesh(track(new THREE.TorusGeometry(2.25, 0.18, 8, 16)), hazardMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.set(0, 5.2, 0);
+    const neonCollar = new THREE.Mesh(track(new THREE.TorusGeometry(2.38, 0.10, 6, 16)), breakerNeonMat);
+    neonCollar.rotation.x = Math.PI / 2;
+    neonCollar.position.set(0, 6.2, 0);
     const floorRing = new THREE.Mesh(hazardRingGeo, hazardRingMat);
     floorRing.position.set(0, 0.09, 0);
-    const beaconTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 0.36, 1.1)), sodiumLightMat);
-    beaconTop.position.set(0, 7.8, 0);
+    const beaconTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.25, 0.42, 1.25)), sodiumLightMat);
+    beaconTop.position.set(0, 7.85, 0);
 
-    bGroup.add(leg1, leg2, tank, ring, beaconTop, floorRing);
+    bGroup.add(leg1, leg2, tank, ring, neonCollar, beaconTop, floorRing);
     group.add(bGroup);
     addObstacle(pos.x + s.tangent.x * 1.2, pos.y, pos.z + s.tangent.z * 1.2, 0.55, 6.2, 'pillar', i);
     addObstacle(pos.x - s.tangent.x * 1.2, pos.y, pos.z - s.tangent.z * 1.2, 0.55, 6.2, 'pillar', i);
@@ -5045,17 +5199,28 @@ export function buildTrack(
     });
   });
 
-  // --- 12. Cooldown Zones ---
+  // --- 12. Cooldown Zones / Safe House Paint-Swap Bays (4 per track with tall Neon Beacon Halos) ---
   const cooldownZones: CooldownZone[] = [];
   const cooldownSpecs = [
-    { prog: 0.36, side: -1 },
-    { prog: 0.77, side: 1 },
+    { prog: 0.18, side: -1 },
+    { prog: 0.42, side: 1 },
+    { prog: 0.68, side: -1 },
+    { prog: 0.88, side: 1 },
   ];
   const zoneMat = track(
-    new THREE.MeshBasicMaterial({ color: '#10B981', transparent: true, opacity: 0.58, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: '#10B981', transparent: true, opacity: 0.68, depthWrite: false }),
   );
-  const zoneGeo = track(new THREE.RingGeometry(4.4, 6.2, 24));
+  const zoneGeo = track(new THREE.RingGeometry(4.4, 6.6, 24));
   zoneGeo.rotateX(-Math.PI / 2);
+  const zoneInnerGeo = track(new THREE.CircleGeometry(4.2, 24));
+  zoneInnerGeo.rotateX(-Math.PI / 2);
+  const zoneInnerMat = track(
+    new THREE.MeshBasicMaterial({ color: '#34D399', transparent: true, opacity: 0.22, depthWrite: false }),
+  );
+  const safeBeaconGeo = track(new THREE.TorusGeometry(4.6, 0.16, 8, 24, Math.PI));
+  const safeBeaconMat = track(
+    new THREE.MeshBasicMaterial({ color: '#34D399', transparent: true, opacity: 0.84 }),
+  );
 
   cooldownSpecs.forEach((spec, i) => {
     const idx = resolveClearIdx(spec.prog, 8);
@@ -5066,7 +5231,14 @@ export function buildTrack(
     const marker = new THREE.Mesh(zoneGeo, zoneMat);
     marker.position.set(pos.x, pos.y + 0.09, pos.z);
     group.add(marker);
-    cooldownZones.push({ id: i, position: pos, radius: 10.5 });
+    const innerPad = new THREE.Mesh(zoneInnerGeo, zoneInnerMat);
+    innerPad.position.set(pos.x, pos.y + 0.085, pos.z);
+    group.add(innerPad);
+    const haloArch = new THREE.Mesh(safeBeaconGeo, safeBeaconMat);
+    haloArch.position.set(pos.x, pos.y + 0.12, pos.z);
+    haloArch.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
+    group.add(haloArch);
+    cooldownZones.push({ id: i, position: pos, radius: 11.5 });
   });
 
   // --- 12b. Service Bays (Roadside Repair Pads — gradual mechanical & body repair) ---
@@ -5102,6 +5274,123 @@ export function buildTrack(
     serviceBays.push({ id: i, position: pos, radius: 11.2 });
   });
 
+  // --- 12c. Neon Turbo Boost Pads (Flush Pass-Through Speed Strips — zero obstacle blocking) ---
+  const boostPads: TrackBoostPad[] = [];
+  const boostPadSpecs = [
+    { prog: 0.09, laneFrac: -0.34 },
+    { prog: 0.22, laneFrac: 0.34 },
+    { prog: 0.35, laneFrac: -0.32 },
+    { prog: 0.48, laneFrac: 0.32 },
+    { prog: 0.59, laneFrac: -0.34 },
+    { prog: 0.72, laneFrac: 0.34 },
+    { prog: 0.83, laneFrac: -0.30 },
+    { prog: 0.94, laneFrac: 0.30 },
+  ];
+  const boostPadBaseGeo = track(new THREE.BoxGeometry(3.6, 0.055, 9.5));
+  const boostChevGeo = track(new THREE.BoxGeometry(2.4, 0.065, 1.05));
+  const boostChevMat = track(
+    new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.92 }),
+  );
+  const boostColors = ['#06B6D4', '#D946EF'];
+  boostPadSpecs.forEach((spec, i) => {
+    let bIdx = resolveClearIdx(spec.prog, 6, false);
+    if (ramps.some((r) => idxDist(bIdx, r.trackIdx) < 7)) {
+      bIdx = (bIdx + 12) % SAMPLE_COUNT;
+    }
+    const s = samples[bIdx];
+    const lat = spec.laneFrac * roadHalfWidth;
+    const pos = s.point.clone().addScaledVector(s.right, lat);
+    pos.y += 0.065 + lat * Math.sin(s.bankAngle);
+    const padMat = track(
+      new THREE.MeshBasicMaterial({
+        color: boostColors[i % boostColors.length],
+        transparent: true,
+        opacity: 0.86,
+      }),
+    );
+    const padGroup = new THREE.Group();
+    padGroup.position.copy(pos);
+    padGroup.rotation.set(s.slopePitch, Math.atan2(-s.tangent.x, -s.tangent.z), s.bankAngle, 'YXZ');
+    const plate = new THREE.Mesh(boostPadBaseGeo, padMat);
+    const chev1 = new THREE.Mesh(boostChevGeo, boostChevMat);
+    chev1.position.set(0, 0.015, 2.4);
+    const chev2 = new THREE.Mesh(boostChevGeo, boostChevMat);
+    chev2.position.set(0, 0.015, 0);
+    const chev3 = new THREE.Mesh(boostChevGeo, boostChevMat);
+    chev3.position.set(0, 0.015, -2.4);
+    padGroup.add(plate, chev1, chev2, chev3);
+    group.add(padGroup);
+    boostPads.push({
+      id: i,
+      position: pos,
+      tangent: s.tangent.clone(),
+      progress: s.progress,
+      trackIdx: bIdx,
+      cooldown: 0,
+      padMat,
+    });
+  });
+
+  // --- 12d. Colorful Rotating Arcade Pickups (Bounty, NOS, Repair, EMP Jammer Charge) ---
+  const pickups: TrackPickup[] = [];
+  const pickupRingGeo = track(new THREE.TorusGeometry(1.12, 0.11, 8, 18));
+  const pickupCoreGeo = track(new THREE.OctahedronGeometry(0.54, 0));
+  const pickupMatByKind: Record<TrackPickupKind, THREE.MeshBasicMaterial> = {
+    bounty: track(new THREE.MeshBasicMaterial({ color: '#FACC15' })),
+    nitrous: track(new THREE.MeshBasicMaterial({ color: '#06B6D4' })),
+    repair: track(new THREE.MeshBasicMaterial({ color: '#10B981' })),
+    jammer: track(new THREE.MeshBasicMaterial({ color: '#D946EF' })),
+  };
+  const pickupKinds: TrackPickupKind[] = ['bounty', 'nitrous', 'jammer', 'repair'];
+  const pickupSpecs = [
+    { prog: 0.06, laneFrac: 0.0 },
+    { prog: 0.15, laneFrac: -0.45 },
+    { prog: 0.24, laneFrac: 0.45 },
+    { prog: 0.33, laneFrac: 0.0 },
+    { prog: 0.44, laneFrac: -0.42 },
+    { prog: 0.53, laneFrac: 0.42 },
+    { prog: 0.61, laneFrac: 0.0 },
+    { prog: 0.70, laneFrac: -0.45 },
+    { prog: 0.78, laneFrac: 0.45 },
+    { prog: 0.89, laneFrac: 0.0 },
+  ];
+  const spawnPickup = (kind: TrackPickupKind, wx: number, wy: number, wz: number) => {
+    const pGroup = new THREE.Group();
+    pGroup.position.set(wx, wy + 1.18, wz);
+    const mat = pickupMatByKind[kind];
+    const ringMesh = new THREE.Mesh(pickupRingGeo, mat);
+    const coreMesh = new THREE.Mesh(pickupCoreGeo, mat);
+    pGroup.add(ringMesh, coreMesh);
+    group.add(pGroup);
+    pickups.push({
+      id: pickups.length,
+      kind,
+      position: new THREE.Vector3(wx, wy + 1.18, wz),
+      group: pGroup,
+      collected: false,
+      respawnTimer: 0,
+    });
+  };
+  pickupSpecs.forEach((spec, i) => {
+    const pIdx = resolveClearIdx(spec.prog, 4, false);
+    const s = samples[pIdx];
+    const lat = spec.laneFrac * (roadHalfWidth * 0.78);
+    const px = s.point.x + s.right.x * lat;
+    const pz = s.point.z + s.right.z * lat;
+    const py = s.point.y + lat * Math.sin(s.bankAngle);
+    const kind = pickupKinds[i % pickupKinds.length];
+    spawnPickup(kind, px, py, pz);
+  });
+  // Place bonus colorful pickups inside shortcuts as exciting risk/reward prizes
+  shortcuts.slice(0, 4).forEach((sc, si) => {
+    const midIdx = Math.floor(sc.points.length * 0.52);
+    const midPt = sc.points[midIdx];
+    if (midPt) {
+      const kind: TrackPickupKind = si % 2 === 0 ? 'jammer' : 'nitrous';
+      spawnPickup(kind, midPt.x, midPt.y, midPt.z);
+    }
+  });
+
   // --- 13. Cobra-Head Highway Streetlights, Neon Gantry Arches, Delineators & Corner Chevron Signs ---
   const lightPoleCount = 128;
   const poleGeo = track(new THREE.CylinderGeometry(0.12, 0.2, 8.4, 8));
@@ -5118,7 +5407,7 @@ export function buildTrack(
   );
 
   // Additional Illuminated Neon Highway Light Arches along sweeping sectors
-  const archSpanW = barrierHalfWidth * 2 + 1.2;
+  const archSpanW = barrierHalfWidth * 2 + 1.8;
   const archLegGeo = track(new THREE.BoxGeometry(0.42, 7.6, 0.42));
   const archTopGeo = track(new THREE.BoxGeometry(archSpanW, 0.56, 0.56));
   const archNeonGeo = track(new THREE.BoxGeometry(archSpanW * 0.92, 0.22, 0.62));
@@ -5137,17 +5426,17 @@ export function buildTrack(
     ag.position.copy(as.point);
     ag.rotation.y = Math.atan2(-as.tangent.x, -as.tangent.z);
     const lLeg = new THREE.Mesh(archLegGeo, steelMat);
-    lLeg.position.set(-barrierHalfWidth - 0.35, 3.8, 0);
+    lLeg.position.set(-barrierHalfWidth - 0.72, 3.8, 0);
     const rLeg = new THREE.Mesh(archLegGeo, steelMat);
-    rLeg.position.set(barrierHalfWidth + 0.35, 3.8, 0);
+    rLeg.position.set(barrierHalfWidth + 0.72, 3.8, 0);
     const topBar = new THREE.Mesh(archTopGeo, steelMat);
     topBar.position.set(0, 7.6, 0);
     const glowBar = new THREE.Mesh(archNeonGeo, archNeonMat);
     glowBar.position.set(0, 7.22, 0);
     ag.add(lLeg, rLeg, topBar, glowBar);
     group.add(ag);
-    addObstacle(as.point.x - as.right.x * (barrierHalfWidth + 0.35), as.point.y, as.point.z - as.right.z * (barrierHalfWidth + 0.35), 0.52, 8.0, 'pillar');
-    addObstacle(as.point.x + as.right.x * (barrierHalfWidth + 0.35), as.point.y, as.point.z + as.right.z * (barrierHalfWidth + 0.35), 0.52, 8.0, 'pillar');
+    addObstacle(as.point.x - as.right.x * (barrierHalfWidth + 0.72), as.point.y, as.point.z - as.right.z * (barrierHalfWidth + 0.72), 0.45, 8.0, 'pillar');
+    addObstacle(as.point.x + as.right.x * (barrierHalfWidth + 0.72), as.point.y, as.point.z + as.right.z * (barrierHalfWidth + 0.72), 0.45, 8.0, 'pillar');
   });
 
   // Reflective Roadside Safety Cones / Delineator Bollards along shoulders
@@ -5297,6 +5586,54 @@ export function buildTrack(
   halosInst.computeBoundingSphere();
   poolsInst.computeBoundingSphere();
   group.add(polesInst, lampsInst, halosInst, poolsInst);
+
+  // Colorful Trackside Arcade Pennant Pylons (InstancedMesh outside barrier wall, zero lane intrusion)
+  const festiveSpots: { x: number; y: number; z: number; yaw: number }[] = [];
+  for (let i = 6; i < SAMPLE_COUNT; i += 9) {
+    if (isInsideAnyTunnel(i, 2) || isNearShortcutPortal(i, 7)) continue;
+    if (occupiedFeatureIndices.some((oi) => idxDist(i, oi) < 3)) continue;
+    const s = samples[i];
+    const side = i % 2 === 0 ? 1 : -1;
+    if ((side < 0 && leftBarrierCutout[i] === 1) || (side > 0 && rightBarrierCutout[i] === 1)) continue;
+    const px = s.point.x + s.right.x * side * (barrierHalfWidth + 0.72);
+    const pz = s.point.z + s.right.z * side * (barrierHalfWidth + 0.72);
+    const py = s.point.y + side * barrierHalfWidth * Math.sin(s.bankAngle);
+    if (!isSidePropClear(px, pz, i, py, 5.2)) continue;
+    festiveSpots.push({ x: px, y: py, z: pz, yaw: Math.atan2(-s.tangent.x, -s.tangent.z) });
+  }
+  if (festiveSpots.length > 0) {
+    const pylonMastGeo = track(new THREE.BoxGeometry(0.16, 3.6, 0.16));
+    pylonMastGeo.translate(0, 1.8, 0);
+    const pylonBannerGeo = track(new THREE.BoxGeometry(0.14, 1.45, 0.88));
+    pylonBannerGeo.translate(0, 3.05, 0);
+    const pylonMastMat = track(new THREE.MeshStandardMaterial({ color: '#1E293B', metalness: 0.65, roughness: 0.35 }));
+    const pylonBannerMat = track(new THREE.MeshBasicMaterial({ color: '#FFFFFF' }));
+    const pylonMasts = new THREE.InstancedMesh(pylonMastGeo, pylonMastMat, festiveSpots.length);
+    const pylonBanners = new THREE.InstancedMesh(pylonBannerGeo, pylonBannerMat, festiveSpots.length);
+    const arcadePalette = [
+      new THREE.Color('#FACC15'),
+      new THREE.Color('#06B6D4'),
+      new THREE.Color('#EC4899'),
+      new THREE.Color('#10B981'),
+      new THREE.Color('#A855F7'),
+      new THREE.Color('#F97316'),
+    ];
+    festiveSpots.forEach((fp, fi) => {
+      dummy.position.set(fp.x, fp.y, fp.z);
+      dummy.rotation.set(0, fp.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pylonMasts.setMatrixAt(fi, dummy.matrix);
+      pylonBanners.setMatrixAt(fi, dummy.matrix);
+      pylonBanners.setColorAt(fi, arcadePalette[fi % arcadePalette.length]);
+    });
+    pylonMasts.instanceMatrix.needsUpdate = true;
+    pylonBanners.instanceMatrix.needsUpdate = true;
+    if (pylonBanners.instanceColor) pylonBanners.instanceColor.needsUpdate = true;
+    pylonMasts.computeBoundingSphere();
+    pylonBanners.computeBoundingSphere();
+    group.add(pylonMasts, pylonBanners);
+  }
 
   // High-contrast Directional Corner Chevron Boards (Left vs Right) + Pre-Turn Shoulder Markers
   const leftChevTex = track(createCornerChevronTexture(maxAnisotropy, 'left'));
@@ -6195,7 +6532,7 @@ export function buildTrack(
         const bSz = 22 + ((i + sIdx) % 3) * 7;
         // rockTier1 (ConeGeometry r=1.05) scaled by 1.15 reaches horizontal radius 1.2075 * max(bSx, bSz)
         const bRad = Math.max(bSx, bSz) * 1.24;
-        if (tryPlaceStructure(bx, bz, bRad, barrierHalfWidth + bRad + 8.0, 5.5)) {
+        if (tryPlaceStructure(bx, bz, bRad, barrierHalfWidth + bRad + 12.0, 5.5)) {
           bldgItems.push({
             x: bx,
             y: sampleTerrainInfo(bx, bz).height - 2,
@@ -7196,6 +7533,17 @@ export function buildTrack(
         mat.emissiveIntensity = 4.6;
       }
     }
+    for (let i = 0; i < boostPads.length; i++) {
+      boostPads[i].padMat.opacity = 0.72 + Math.sin(timeSec * 6.5 + i * 0.9) * 0.22;
+    }
+    for (let i = 0; i < pickups.length; i++) {
+      const pk = pickups[i];
+      pk.group.visible = !pk.collected;
+      if (!pk.collected) {
+        pk.group.rotation.y = timeSec * 2.6 + i * 0.7;
+        pk.group.position.y = pk.position.y + Math.sin(timeSec * 3.4 + i) * 0.22;
+      }
+    }
   };
 
   return {
@@ -7212,6 +7560,8 @@ export function buildTrack(
     pursuitBreakers,
     cooldownZones,
     serviceBays,
+    boostPads,
+    pickups,
     ramps,
     smashables,
     tollbooths,

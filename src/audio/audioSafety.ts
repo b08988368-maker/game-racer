@@ -17,6 +17,9 @@ export const SFX_COOLDOWN_MS = {
   gearShift: 120,
   overtake: 450,
   sectorSplit: 350,
+  jammerPulse: 600,
+  pickupChime: 90,
+  boostPad: 240,
 } as const;
 
 export function clampAudioValue(

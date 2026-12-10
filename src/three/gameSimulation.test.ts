@@ -128,6 +128,7 @@ import {
 } from './vehiclePhysics';
 import {
   computeAirGravityScale,
+  computeEffectiveCopTargetSpeedKmh,
   computeEscalatedHeatLevel,
   computeLandingJounceVel,
   computeRaceRewards,
@@ -141,6 +142,7 @@ import {
   createStyleComboState,
   ENGINE_SOUND_PROFILES,
   evaluateCountdownLaunch,
+  evaluateEmpJammerPulse,
   evaluateNosIgnitionSurge,
   evaluatePatrolPursuitTrigger,
   generateTrafficSpawnSlots,
@@ -308,7 +310,7 @@ test('buildFairAiConfig scales competitively with player Stage 1-5 upgrades whil
     `AI vs Stage 5 (${aiVsStage5.engineLevel}) must scale competitively higher than vs Stage 1 (${aiVsStage1.engineLevel})`,
   );
   assert.ok(aiVsStage5.engineLevel <= MAX_UPGRADE_LEVEL, 'AI engine level must remain clamped within MAX_UPGRADE_LEVEL');
-  assert.ok(aiVsStage1.tiresLevel >= 2, 'Competitive AI maintains strong tire grip even against Stage 1');
+  assert.ok(aiVsStage1.tiresLevel >= 1 && aiVsStage1.tiresLevel <= 2, 'Medium AI vs Stage 1 matches Stage 1-2 tire grip fairly');
   assert.ok(
     AI_TUNING_CONFIG.MAX_GAP_METERS >= 100 && AI_TUNING_CONFIG.MAX_GAP_METERS <= 200,
     `MAX_GAP_METERS must stay between 100 and 200m (got ${AI_TUNING_CONFIG.MAX_GAP_METERS})`,
@@ -318,7 +320,10 @@ test('buildFairAiConfig scales competitively with player Stage 1-5 upgrades whil
       AI_TUNING_CONFIG.MAX_TOP_SPEED_OVER_PLAYER_RATIO <= 1.05,
     'Hard top-speed cap must stay within 3-5% over player car top speed',
   );
-  assert.ok(DIFFICULTY_AI_PROFILES.Easy.cornerConfidence >= 0.95);
+  assert.ok(
+    DIFFICULTY_AI_PROFILES.Easy.cornerConfidence < DIFFICULTY_AI_PROFILES.Medium.cornerConfidence &&
+      DIFFICULTY_AI_PROFILES.Medium.cornerConfidence < DIFFICULTY_AI_PROFILES.Hard.cornerConfidence,
+  );
 });
 
 test('15-rank Blacklist progression, 28 cars, 80 missions, and endurance maxDamagePercent gates work accurately', () => {
@@ -2357,11 +2362,59 @@ test('AI racers cleanly navigate shortcuts, dodge moving traffic and obstacles, 
           }
         }
 
+        // Finish clearing shortcut if AI entered near the 80s boundary
+        let extraExitSteps = 0;
+        while (ai.activeShortcutId !== null && extraExitSteps < 20 * 120) {
+          const tSec = (totalSteps + extraExitSteps) * dt;
+          extraExitSteps++;
+          ghostPlayer.totalProgress = ai.totalProgress;
+          stepAiRacerPhysics(
+            ai,
+            brain,
+            track,
+            ghostPlayer,
+            [ai],
+            traffic,
+            [],
+            diff,
+            { ...DEFAULT_AI_SETTINGS, rubberBanding: 'off', mistakeRate: 0 },
+            tuning,
+            assists,
+            'noon_clear',
+            dt,
+            dt,
+            0,
+            [],
+            playerCfg,
+            { totalLaps: 2, aiLap: lap, raceElapsedSec: tSec },
+          );
+          const fwdX = -Math.sin(ai.heading);
+          const fwdZ = -Math.cos(ai.heading);
+          const rgtX = Math.cos(ai.heading);
+          const rgtZ = -Math.sin(ai.heading);
+          ai.pos.x += (fwdX * ai.forwardSpeed + rgtX * ai.lateralSpeed) * dt;
+          ai.pos.z += (fwdZ * ai.forwardSpeed + rgtZ * ai.lateralSpeed) * dt;
+          const info = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, ai.trackIdx, ai.pos.y);
+          const scHit = track.queryShortcut(ai.pos.x, ai.pos.z, ai.activeShortcutId);
+          if (
+            !scHit ||
+            scHit.distanceSq >= (scHit.shortcut.halfWidth + 4.8) ** 2 ||
+            (Math.abs(info.lateralOffset) <= track.barrierHalfWidth - 1.15 &&
+              scHit.frac > scHit.shortcut.innerEndFrac &&
+              (scHit.frac >= 0.985 || info.lateralOffset * scHit.shortcut.side < track.roadHalfWidth - 0.7))
+          ) {
+            ai.activeShortcutId = null;
+            ai.trackIdx = track.getClosestTrackInfo(ai.pos.x, ai.pos.z, info.sample.index, ai.pos.y).sample.index;
+          } else {
+            ai.pos.y = scHit.elevationY;
+          }
+        }
+
         distByDiff[diff] = dist;
         assert.equal(obsHits, 0, `${tid} ${diff} AI hit track obstacles (${obsHits} frames)`);
         assert.equal(trafHits, 0, `${tid} ${diff} AI collided with traffic (${trafHits} frames)`);
         assert.ok(scFrames > 200, `${tid} ${diff} AI failed to take shortcut cleanly (${scFrames} frames)`);
-        assert.equal(ai.activeShortcutId, null, `${tid} ${diff} AI stayed stuck inside shortcut after 80s`);
+        assert.equal(ai.activeShortcutId, null, `${tid} ${diff} AI stayed stuck inside shortcut`);
       }
 
       assert.ok(
@@ -3842,6 +3895,315 @@ test('57. Phase 5 Living world 2.0: 6-phase clock, weather cycle, night/rain lig
     (globalThis as { document?: unknown }).document = prevDoc;
   }
 });
+
+test('58. All 10 tracks and 9 shortcuts have clear mouths, driveable lanes free of colliders/obstacles, and safe terrain skirt', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx, toDataURL: () => '' }),
+  };
+
+  try {
+    let totalShortcutsVerified = 0;
+    for (const meta of TRACKS) {
+      const trk = buildTrack(meta.id, 1, 'noon_clear');
+      const n = trk.samples.length;
+
+      // 1. No solid colliders intrude onto driveable main asphalt lane (except pursuit breakers)
+      for (let oi = 0; oi < trk.obstacles.length; oi++) {
+        const obs = trk.obstacles[oi];
+        if (obs.breakerId !== undefined) continue;
+        const info = trk.getClosestTrackInfo(obs.x, obs.z);
+        const vertClear = obs.y >= info.elevationY - 1.2 && obs.y <= info.elevationY + 2.8;
+        const innerDist = Math.abs(info.lateralOffset) - obs.radius;
+        if (vertClear && Math.abs(info.elevationY - obs.y) < 3.5) {
+          assert.ok(
+            innerDist >= trk.roadHalfWidth - 0.9,
+            `${meta.id} obstacle #${oi} at lateral=${info.lateralOffset.toFixed(2)} r=${obs.radius.toFixed(2)} blocks main road (halfW=${trk.roadHalfWidth})`,
+          );
+        }
+      }
+
+      // 2. Every shortcut connects back to main track cleanly and has zero deck colliders or blocked mouths
+      totalShortcutsVerified += trk.shortcuts.length;
+      for (const sc of trk.shortcuts) {
+        const pStart = sc.points[0];
+        const pEnd = sc.points[sc.points.length - 1];
+        const startInfo = trk.getClosestTrackInfo(pStart.x, pStart.z, sc.startIdx, pStart.y);
+        const endInfo = trk.getClosestTrackInfo(pEnd.x, pEnd.z, sc.endIdx, pEnd.y);
+        assert.ok(
+          Math.abs(startInfo.lateralOffset) - sc.halfWidth <= trk.roadHalfWidth &&
+            Math.abs(pStart.y - startInfo.elevationY) <= 0.6,
+          `${meta.id} shortcut "${sc.label}" entry disconnects from main road (lat=${startInfo.lateralOffset.toFixed(2)}, dy=${(pStart.y - startInfo.elevationY).toFixed(2)})`,
+        );
+        assert.ok(
+          Math.abs(endInfo.lateralOffset) - sc.halfWidth <= trk.roadHalfWidth &&
+            Math.abs(pEnd.y - endInfo.elevationY) <= 0.6,
+          `${meta.id} shortcut "${sc.label}" exit disconnects from main road (lat=${endInfo.lateralOffset.toFixed(2)}, dy=${(pEnd.y - endInfo.elevationY).toFixed(2)})`,
+        );
+
+        for (let oi = 0; oi < trk.obstacles.length; oi++) {
+          const obs = trk.obstacles[oi];
+          if (obs.breakerId !== undefined) continue;
+          const scHit = trk.queryShortcut(obs.x, obs.z, sc.id);
+          if (!scHit || scHit.frac < sc.innerStartFrac || scHit.frac > sc.innerEndFrac) continue;
+          if (obs.y + obs.height < scHit.elevationY + 0.1 || obs.y > scHit.elevationY + 2.6) continue;
+          const innerDist = Math.abs(scHit.lateral) - obs.radius;
+          assert.ok(
+            innerDist >= sc.halfWidth - 0.85,
+            `${meta.id} shortcut "${sc.label}" obstacle #${oi} blocks deck (lat=${scHit.lateral.toFixed(2)}, halfW=${sc.halfWidth})`,
+          );
+        }
+      }
+
+      // 3. Terrain skirt never slices above lowest sample/subway floor (e.g. downtown_labyrinth y=-3)
+      const minTrackY = Math.min(...trk.samples.map((s) => s.point.y));
+      let skirtY = -Infinity;
+      trk.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry && (mesh.geometry as THREE.PlaneGeometry).type === 'PlaneGeometry') {
+          const params = (mesh.geometry as THREE.PlaneGeometry).parameters;
+          if (params && params.width >= 20000) {
+            skirtY = Math.max(skirtY, mesh.position.y);
+          }
+        }
+      });
+      assert.ok(
+        skirtY <= minTrackY - 1.5,
+        `${meta.id} terrain skirt y=${skirtY.toFixed(2)} intrudes near minTrackY=${minTrackY.toFixed(2)}`,
+      );
+      assert.ok(n >= 400);
+      trk.dispose();
+    }
+    assert.equal(totalShortcutsVerified, 9, 'All 9 shortcuts across 10 tracks must be built and verified');
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+test('59. Easy and Medium AI remain fair vs Stage 1 starter builds and preserve monotonic difficulty scaling', () => {
+  const starter = CARS[0]; // Cobalt SS Turbo (Stage 1)
+  const stage1Cfg = getDefaultCarConfig(starter.id);
+  const easyCfg = buildFairAiConfig(BLACKLIST_RIVALS[0] ? CARS.find((c) => c.id === BLACKLIST_RIVALS[0].carId)! : starter, stage1Cfg, 'Easy', 0, false, 1);
+  const medCfg = buildFairAiConfig(BLACKLIST_RIVALS[1] ? CARS.find((c) => c.id === BLACKLIST_RIVALS[1].carId)! : starter, stage1Cfg, 'Medium', 1, false, 1);
+  const hardCfg = buildFairAiConfig(BLACKLIST_RIVALS[4] ? CARS.find((c) => c.id === BLACKLIST_RIVALS[4].carId)! : starter, stage1Cfg, 'Hard', 2, false, 1);
+
+  assert.equal(easyCfg.engineLevel, 1, `Easy AI vs Stage 1 must stay Stage 1 (got ${easyCfg.engineLevel})`);
+  assert.equal(easyCfg.tiresLevel, 1, `Easy AI vs Stage 1 must stay Stage 1 tires (got ${easyCfg.tiresLevel})`);
+  assert.ok(medCfg.engineLevel <= 2, `Medium AI vs Stage 1 must not jump above Stage 2 (got ${medCfg.engineLevel})`);
+  assert.ok(hardCfg.engineLevel >= medCfg.engineLevel, 'Hard upgrade tier must equal or exceed Medium');
+
+  const preset = HANDLING_PRESETS.balanced;
+  const { corridor, fakeTrack } = makeCorridorTestTrack('rockport_loop');
+  const samples = corridor.samples;
+  const s0 = samples[0];
+  const playerStats = computeEffectiveStats(starter, stage1Cfg);
+  const playerMaxMs = playerStats.topSpeedKmh / 3.6;
+
+  const statsByDiff: Record<'Easy' | 'Medium' | 'Hard', { baseMaxMs: number; accelStat: number; handlingStat: number }> = {
+    Easy: { baseMaxMs: 0, accelStat: 0, handlingStat: 0 },
+    Medium: { baseMaxMs: 0, accelStat: 0, handlingStat: 0 },
+    Hard: { baseMaxMs: 0, accelStat: 0, handlingStat: 0 },
+  };
+
+  for (const diff of ['Easy', 'Medium', 'Hard'] as const) {
+    const rival = BLACKLIST_RIVALS[diff === 'Easy' ? 0 : diff === 'Medium' ? 1 : 4];
+    const aiSpec = CARS.find((c) => c.id === rival.carId)!;
+    const brain = createAiBrainState(0, aiSpec, stage1Cfg, diff, diff === 'Easy' ? 0 : diff === 'Medium' ? 1 : 2, false, 2.2, preset.tuning, preset.defaultAssists, 'noon_clear', 'rockport_loop');
+    const aiView: AiRacerView = {
+      id: `ai_${diff}`,
+      name: rival.alias,
+      isPlayer: false,
+      spec: aiSpec,
+      pos: s0.point.clone(),
+      heading: Math.atan2(-s0.tangent.x, -s0.tangent.z),
+      forwardSpeed: 42,
+      lateralSpeed: 0,
+      steerAngle: 0,
+      pitch: 0,
+      roll: 0,
+      airHeight: 0,
+      trackIdx: 0,
+      totalProgress: 0.1,
+      laneTarget: 0,
+      aiSkill: brain.skill,
+      activeShortcutId: null,
+      copSlowdownTimer: 0,
+      finished: false,
+      knockedOut: false,
+      busted: false,
+    };
+    const plView: AiRacerView = { ...aiView, id: 'player', isPlayer: true, spec: starter, totalProgress: 0.1 };
+    stepAiRacerPhysics(
+      aiView,
+      brain,
+      fakeTrack,
+      plView,
+      [plView, aiView],
+      [],
+      [],
+      diff,
+      DEFAULT_AI_SETTINGS,
+      preset.tuning,
+      preset.defaultAssists,
+      'noon_clear',
+      FIXED_PHYSICS_DT,
+      FIXED_PHYSICS_DT,
+      0,
+      [],
+      stage1Cfg,
+      { totalLaps: 2, aiLap: 1, raceElapsedSec: 4 },
+    );
+    statsByDiff[diff] = {
+      baseMaxMs: brain.stepIn.baseMaxMs,
+      accelStat: brain.stepIn.accelStat,
+      handlingStat: brain.stepIn.handlingStat,
+    };
+  }
+
+  assert.ok(
+    statsByDiff.Easy.baseMaxMs <= playerMaxMs * 0.91,
+    `Easy AI top speed (${statsByDiff.Easy.baseMaxMs.toFixed(1)} m/s) must stay well below Stage 1 player (${playerMaxMs.toFixed(1)} m/s)`,
+  );
+  assert.ok(
+    statsByDiff.Easy.accelStat < playerStats.accel,
+    `Easy AI accel (${statsByDiff.Easy.accelStat.toFixed(1)}) must stay below Stage 1 player accel (${playerStats.accel})`,
+  );
+  assert.ok(
+    statsByDiff.Medium.baseMaxMs <= playerMaxMs * 0.97,
+    `Medium AI top speed (${statsByDiff.Medium.baseMaxMs.toFixed(1)} m/s) must not exceed fair parity vs player (${playerMaxMs.toFixed(1)} m/s)`,
+  );
+  assert.ok(
+    statsByDiff.Medium.accelStat < 88,
+    `Medium AI accel (${statsByDiff.Medium.accelStat.toFixed(1)}) must not pin to superhuman 100/100 against Stage 1`,
+  );
+  assert.ok(
+    statsByDiff.Easy.baseMaxMs < statsByDiff.Medium.baseMaxMs &&
+      statsByDiff.Medium.baseMaxMs < statsByDiff.Hard.baseMaxMs,
+    'AI pace must increase strictly monotonically Easy < Medium < Hard',
+  );
+});
+
+test('60. Police pursuit scaling stays fair on Easy/Medium and EMP Jammer disables nearby interceptors', () => {
+  const easyCop = computeEffectiveCopTargetSpeedKmh({
+    baseCopTopSpeedKmh: HEAT_POLICE_SPECS[3].topSpeedKmh,
+    difficulty: 'Easy',
+    cornerAngleRad: 0,
+    roadWetness: 0,
+    hitStunActive: false,
+    isHeadOn: false,
+    targetDistM: 95,
+  });
+  const medCop = computeEffectiveCopTargetSpeedKmh({
+    baseCopTopSpeedKmh: HEAT_POLICE_SPECS[3].topSpeedKmh,
+    difficulty: 'Medium',
+    cornerAngleRad: 0,
+    roadWetness: 0,
+    hitStunActive: false,
+    isHeadOn: false,
+    targetDistM: 95,
+  });
+  const hardCop = computeEffectiveCopTargetSpeedKmh({
+    baseCopTopSpeedKmh: HEAT_POLICE_SPECS[3].topSpeedKmh,
+    difficulty: 'Hard',
+    cornerAngleRad: 0,
+    roadWetness: 0,
+    hitStunActive: false,
+    isHeadOn: false,
+    targetDistM: 95,
+  });
+  const stunnedCop = computeEffectiveCopTargetSpeedKmh({
+    baseCopTopSpeedKmh: HEAT_POLICE_SPECS[3].topSpeedKmh,
+    difficulty: 'Hard',
+    cornerAngleRad: 0,
+    roadWetness: 0,
+    hitStunActive: true,
+    isHeadOn: false,
+    targetDistM: 95,
+  });
+
+  assert.ok(easyCop < medCop && medCop < hardCop, 'Cop pace must scale strictly Easy < Medium < Hard');
+  assert.ok(easyCop <= HEAT_POLICE_SPECS[3].topSpeedKmh * 0.86, `Easy cop pace (${easyCop.toFixed(1)}) must not rubberband above fair cap`);
+  assert.ok(stunnedCop < hardCop * 0.65, `EMP/hit-stunned cop speed (${stunnedCop.toFixed(1)}) must drop sharply`);
+
+  const empRes = evaluateEmpJammerPulse(
+    [
+      { distanceM: 22, wrecked: false, isRoadblock: false },
+      { distanceM: 64, wrecked: false, isRoadblock: false },
+      { distanceM: 92, wrecked: false, isRoadblock: false },
+    ],
+    68,
+    3.8,
+    10.5,
+    7.5,
+    24,
+  );
+  assert.deepEqual(empRes.stunnedIndices, [0, 1]);
+  assert.equal(empRes.evadeBoostPct, 24);
+  assert.equal(empRes.chopperBlindSec, 10.5);
+  assert.equal(empRes.clearSpiked, true);
+
+  const settings = getDefaultDriverSettings();
+  assert.ok(settings.controlBindings.jammer.primary === 'KeyF');
+});
+
+test('61. All 10 tracks include expanded safe houses, pursuit breakers, turbo boost pads, and colorful pickups', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      fillStyle: '#000',
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createPattern: () => null,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+        width: w,
+        height: h,
+      }),
+      measureText: (t: string) => ({ width: t.length * 7 }),
+    },
+    { get(t: Record<string, unknown>, p: string) { return p in t ? t[p] : noop; } },
+  );
+  (globalThis as { document?: unknown }).document = {
+    createElement: () => ({ width: 512, height: 512, style: {}, getContext: () => fakeCtx, toDataURL: () => '' }),
+  };
+
+  try {
+    for (const meta of TRACKS) {
+      const trk = buildTrack(meta.id, 1, 'golden_dusk');
+      assert.ok(trk.cooldownZones.length >= 4, `${meta.id} should have >= 4 safe house cooldown zones`);
+      assert.ok(trk.pursuitBreakers.length >= 6, `${meta.id} should have >= 6 pursuit breakers`);
+      assert.ok(trk.boostPads.length >= 6, `${meta.id} should have >= 6 turbo boost pads`);
+      assert.ok(trk.pickups.length >= 10, `${meta.id} should have >= 10 pickup orbs`);
+      const kinds = new Set(trk.pickups.map((pk) => pk.kind));
+      assert.ok(
+        kinds.has('bounty') && kinds.has('nitrous') && kinds.has('repair') && kinds.has('jammer'),
+        `${meta.id} pickups should include bounty, nitrous, repair, and jammer orbs`,
+      );
+      trk.dispose();
+    }
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+});
+
+
 
 
 

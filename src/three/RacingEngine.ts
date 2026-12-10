@@ -31,6 +31,12 @@ import {
 import {
   CHOPPER_SWEEP_LOCK_WINDOW_SEC,
   CHOPPER_SWEEP_PERIOD_SEC,
+  EMP_JAMMER_CHOPPER_BLIND_SEC,
+  EMP_JAMMER_EVADE_BOOST_PCT,
+  EMP_JAMMER_LOS_CLOAK_SEC,
+  EMP_JAMMER_PASSIVE_REGEN_PER_SEC,
+  EMP_JAMMER_RADIUS_M,
+  EMP_JAMMER_STUN_SEC,
   HEAT_POLICE_SPECS,
   HEAVY_CRASH_DAMAGE_THRESHOLD_KMH,
   MAX_ACTIVE_POLICE_UNITS,
@@ -147,6 +153,7 @@ import { createContactShadowTexture } from './textures';
 import { buildGarageShowroom, buildTrack, BuiltTrack, getStartingGridSlotPose } from './trackBuilder';
 import {
   computeAirGravityScale,
+  computeEffectiveCopTargetSpeedKmh,
   computeEscalatedHeatLevel,
   computeRaceRewards,
   computeRedlineShiftZone,
@@ -156,6 +163,7 @@ import {
   createSlipstreamSlingshotState,
   createStyleComboState,
   evaluateCountdownLaunch,
+  evaluateEmpJammerPulse,
   evaluateNosIgnitionSurge,
   evaluatePatrolPursuitTrigger,
   generateTrafficSpawnSlots,
@@ -552,6 +560,13 @@ export class RacingEngine {
   private highestHeat = 1;
   private nextRoadblockCooldown = 12;
   private copSpawnTimer = 3.2;
+  private jammerCharge = 100;
+  private jammerCloakTimer = 0;
+  private chopperJammedTimer = 0;
+  private boostPadTimer = 0;
+  private pickupsCollected = 0;
+  private baySwapCooldowns: number[] = [];
+  private shortcutEscapeCooldown = 0;
   private flareGeo: THREE.CylinderGeometry | null = null;
   private flareMat: THREE.MeshStandardMaterial | null = null;
   private radioDispatch: string | null = null;
@@ -655,6 +670,7 @@ export class RacingEngine {
   private gamepadPrevStart = false;
   private gamepadPrevCam = false;
   private gamepadPrevReset = false;
+  private gamepadPrevJammer = false;
 
   // 60 FPS adaptive tuner & zero-GC scratch
   private currentPixelRatio = 1;
@@ -1951,6 +1967,13 @@ export class RacingEngine {
     this.bustProgress = 0;
     this.nextRoadblockCooldown = 11;
     this.copSpawnTimer = 2.8;
+    this.jammerCharge = 100;
+    this.jammerCloakTimer = 0;
+    this.chopperJammedTimer = 0;
+    this.boostPadTimer = 0;
+    this.pickupsCollected = 0;
+    this.shortcutEscapeCooldown = 0;
+    this.baySwapCooldowns = this.track.cooldownZones.map(() => 0);
     this.radioDispatch = null;
     this.perfFrameAccumMs = 0;
     this.perfFrameSamples = 0;
@@ -2168,7 +2191,8 @@ export class RacingEngine {
         rivalSpec,
         params.playerConfig,
         raceDiff,
-        params.mission?.aiTierBoost ?? 2,
+        params.mission?.aiTierBoost ??
+          (raceDiff === 'Easy' ? 0 : raceDiff === 'Medium' ? 1 : 2),
         true,
         bossGrid.lateralOffset,
         this.tuning,
@@ -2272,8 +2296,12 @@ export class RacingEngine {
     ) {
       const defaultBoost = raceDiff === 'Easy' ? 0 : raceDiff === 'Medium' ? 1 : raceDiff === 'Hard' ? 2 : 3;
       const aiTierBoost = params.mission?.aiTierBoost ?? defaultBoost;
-      const playerTierFloor = Math.max(0, (params.playerSpec.tier - 1) * 3 - (raceDiff === 'Easy' ? 1 : 0));
-      const startPoolIdx = Math.min(12, Math.max(aiTierBoost * 2, playerTierFloor));
+      const playerTierFloor = Math.max(
+        0,
+        (params.playerSpec.tier - 1) * 3 - (raceDiff === 'Easy' ? 2 : raceDiff === 'Medium' ? 1 : 0),
+      );
+      const poolSpread = raceDiff === 'Easy' ? 0 : raceDiff === 'Medium' ? 1 : aiTierBoost * 2;
+      const startPoolIdx = Math.min(12, Math.max(poolSpread, playerTierFloor));
       const aiPool = BLACKLIST_RIVALS.slice(startPoolIdx, startPoolIdx + 3);
       const aiSlots = playerBackRow ? [0, 1, 2] : [0, 1, 3];
       aiPool.forEach((r, i) => {
@@ -3093,6 +3121,84 @@ export class RacingEngine {
     this.pushCallout('CAR RESET TO ROAD', 'amber');
   }
 
+  public triggerEmpJammer(): boolean {
+    if (
+      this.mode !== 'race' ||
+      this.paused ||
+      this.outroActive ||
+      this.introTimer > 0 ||
+      this.countdownTimer > 0 ||
+      !this.player ||
+      !this.track ||
+      this.jammerCharge < 100
+    ) {
+      return false;
+    }
+
+    const p = this.player;
+    this.jammerCharge = 0;
+    this.jammerCloakTimer = EMP_JAMMER_LOS_CLOAK_SEC;
+    this.chopperJammedTimer = EMP_JAMMER_CHOPPER_BLIND_SEC;
+    this.spikedTimer = 0;
+    this.bustProgress = 0;
+
+    this.spawnShockwave(p.pos.x, p.pos.y + 0.12, p.pos.z, '#06B6D4', 11.5, 0.52);
+    this.spawnShockwave(p.pos.x, p.pos.y + 0.16, p.pos.z, '#D946EF', 8.2, 0.42);
+    const empColors = ['#06B6D4', '#D946EF', '#FACC15', '#38BDF8'];
+    for (let k = 0; k < 18; k++) {
+      const ang = (k / 18) * Math.PI * 2;
+      _v2.set(Math.cos(ang) * (7 + Math.random() * 6), 2.5 + Math.random() * 4.5, Math.sin(ang) * (7 + Math.random() * 6));
+      this.spawnParticle(p.pos, _v2, empColors[k % empColors.length], 0.72, 0.52);
+    }
+
+    const empTargets = this.cops.map((c) => ({
+      distanceM: c.pos.distanceTo(p.pos),
+      wrecked: c.wrecked,
+      isRoadblock: c.isRoadblock,
+    }));
+    const pulseResult = evaluateEmpJammerPulse(
+      empTargets,
+      EMP_JAMMER_RADIUS_M,
+      EMP_JAMMER_STUN_SEC,
+      EMP_JAMMER_CHOPPER_BLIND_SEC,
+      EMP_JAMMER_LOS_CLOAK_SEC,
+      EMP_JAMMER_EVADE_BOOST_PCT,
+    );
+
+    const stunnedCount = pulseResult.stunnedIndices.length;
+    for (let si = 0; si < stunnedCount; si++) {
+      const c = this.cops[pulseResult.stunnedIndices[si]];
+      if (!c) continue;
+      c.hitStunTimer = Math.max(c.hitStunTimer, pulseResult.stunDurationSec);
+      c.vx *= 0.45;
+      c.vz *= 0.45;
+      c.speed = Math.hypot(c.vx, c.vz);
+      for (let s = 0; s < 5; s++) {
+        _v2.set((Math.random() - 0.5) * 8, 2.5 + Math.random() * 3.5, (Math.random() - 0.5) * 8);
+        this.spawnParticle(c.pos, _v2, '#06B6D4', 0.65, 0.45);
+      }
+    }
+
+    soundEngine.triggerJammerPulse();
+    if (this.pursuitState === 'pursuit' || this.pursuitState === 'cooldown') {
+      this.evadeProgress = Math.min(100, this.evadeProgress + pulseResult.evadeBoostPct);
+      this.losBrokenTimer = Math.max(this.losBrokenTimer, POLICE_LOS_BREAK_GRACE_SEC);
+      this.pursuitState = 'cooldown';
+      const comboOut = this.recordStyleEvent('jammer_escape');
+      this.pushCallout(
+        `EMP PULSE! ${stunnedCount} UNITS STUNNED · CHOPPER BLIND · +$${comboOut.bountyAwarded.toLocaleString()}`,
+        'cyan',
+      );
+      this.pushRadio('Dispatch: Massive EM burst scrambled police radar and chopper telemetry!');
+    } else {
+      this.pushCallout(
+        `EMP CLOAK ACTIVE! RADAR SCRAMBLED FOR ${Math.round(EMP_JAMMER_LOS_CLOAK_SEC)}S`,
+        'cyan',
+      );
+    }
+    return true;
+  }
+
   /**
    * 5-second zero-GC Rewind: steps back ~2.75s along captured 60Hz snapshots.
    * Unlimited in Free Roam; 3 uses per standard Race/Event.
@@ -3326,6 +3432,22 @@ export class RacingEngine {
     this.bustProgress = 0;
     this.nextRoadblockCooldown = 11;
     this.copSpawnTimer = 2.8;
+    this.jammerCharge = 100;
+    this.jammerCloakTimer = 0;
+    this.chopperJammedTimer = 0;
+    this.boostPadTimer = 0;
+    this.pickupsCollected = 0;
+    this.shortcutEscapeCooldown = 0;
+    this.baySwapCooldowns = this.track.cooldownZones.map(() => 0);
+    for (let i = 0; i < this.track.pickups.length; i++) {
+      const pk = this.track.pickups[i];
+      pk.collected = false;
+      pk.respawnTimer = 0;
+      pk.group.visible = true;
+    }
+    for (let i = 0; i < this.track.boostPads.length; i++) {
+      this.track.boostPads[i].cooldown = 0;
+    }
     this.radioDispatch = null;
     this.physicsAccumulator = 0;
     this.vehicleDynamics = createVehicleDynamicsState();
@@ -4750,15 +4872,22 @@ export class RacingEngine {
             : launchDiff === 'Hard'
               ? 19.5
               : launchDiff === 'Medium'
-                ? 17.5
-                : 15.5;
+                ? 13.0
+                : 9.5;
         for (let i = 0; i < this.racers.length; i++) {
           const rc = this.racers[i];
           if (rc.isPlayer || !rc.brain) continue;
-          const bossBonus = this.raceParams?.mode === 'blacklist' ? 2.5 : 0;
+          const bossBonus =
+            this.raceParams?.mode === 'blacklist'
+              ? launchDiff === 'Easy'
+                ? 0.5
+                : launchDiff === 'Medium'
+                  ? 1.2
+                  : 2.5
+              : 0;
           const jitter = Math.max(-1.2, 1.2 - i * 0.65);
           rc.forwardSpeed = Math.max(rc.forwardSpeed, aiBaseLaunchMs + bossBonus + jitter);
-          if (launchDiff === 'Hard' || launchDiff === 'Expert' || this.raceParams?.mode === 'blacklist') {
+          if (launchDiff === 'Hard' || launchDiff === 'Expert') {
             rc.brain.nosBurstTimer = 1.15;
           }
         }
@@ -4835,6 +4964,26 @@ export class RacingEngine {
     }
     if (this.driftBoostTimer > 0) {
       this.driftBoostTimer = Math.max(0, this.driftBoostTimer - rawDt);
+    }
+    if (this.boostPadTimer > 0) {
+      this.boostPadTimer = Math.max(0, this.boostPadTimer - rawDt);
+    }
+    if (this.jammerCloakTimer > 0) {
+      this.jammerCloakTimer = Math.max(0, this.jammerCloakTimer - rawDt);
+    }
+    if (this.chopperJammedTimer > 0) {
+      this.chopperJammedTimer = Math.max(0, this.chopperJammedTimer - rawDt);
+    }
+    if (this.shortcutEscapeCooldown > 0) {
+      this.shortcutEscapeCooldown = Math.max(0, this.shortcutEscapeCooldown - rawDt);
+    }
+    for (let bi = 0; bi < this.baySwapCooldowns.length; bi++) {
+      if (this.baySwapCooldowns[bi] > 0) {
+        this.baySwapCooldowns[bi] = Math.max(0, this.baySwapCooldowns[bi] - rawDt);
+      }
+    }
+    if (this.introTimer <= 0 && this.countdownTimer <= 0) {
+      this.jammerCharge = Math.min(100, this.jammerCharge + rawDt * EMP_JAMMER_PASSIVE_REGEN_PER_SEC);
     }
     if (this.upshiftKickTimer > 0) {
       this.upshiftKickTimer = Math.max(0, this.upshiftKickTimer - rawDt);
@@ -5037,6 +5186,7 @@ export class RacingEngine {
     if (this.heliGroup) {
       const heliAllowed =
         this.heatLevel >= 4 &&
+        this.chopperJammedTimer <= 0 &&
         (this.pursuitState === 'pursuit' || (this.pursuitState === 'cooldown' && !this.isPlayerInTunnel() && !this.inCooldownZone));
       if (heliAllowed) {
         this.heliGroup.visible = true;
@@ -5051,7 +5201,7 @@ export class RacingEngine {
         if (this.heliBeam) {
           this.heliBeam.rotation.z = Math.sin(tNow * 1.4) * 0.16;
           this.heliBeam.rotation.x = Math.cos(tNow * 1.1) * 0.16;
-          const beamHidden = this.isPlayerInTunnel() || this.inCooldownZone;
+          const beamHidden = this.isPlayerInTunnel() || this.inCooldownZone || this.chopperJammedTimer > 0;
           this.heliBeam.visible = !beamHidden;
         }
       } else {
@@ -5081,7 +5231,7 @@ export class RacingEngine {
     const nosDown = this.input.nitrous || this.gamepadNitrousDown;
     this.updateSpeedStreaks(
       rawDt,
-      (nosDown && this.nitrous > 1 && throttleDown) || this.driftBoostTimer > 0,
+      (nosDown && this.nitrous > 1 && throttleDown) || this.driftBoostTimer > 0 || this.boostPadTimer > 0,
     );
 
     const totalLaps = this.getTotalLaps();
@@ -5216,7 +5366,7 @@ export class RacingEngine {
     const nosActive = nitrousDown && this.nitrous > 1 && throttleDown;
     const nosJustStarted = nosActive && !this.wasNosActive;
     this.wasNosActive = nosActive;
-    const boostFlare = nosActive || this.driftBoostTimer > 0;
+    const boostFlare = nosActive || this.driftBoostTimer > 0 || this.boostPadTimer > 0;
 
     // Aerodynamic Slipstream check
     const pFwdX = -Math.sin(p.heading);
@@ -5264,15 +5414,17 @@ export class RacingEngine {
     const spikeCapMs = this.spikedTimer > 0 ? 145 / 3.6 : Infinity;
     const maxForwardMs = Math.min(
       spikeCapMs,
-      nosActive
-        ? baseMaxMs * 1.14
-        : slingshotActive
-          ? baseMaxMs * 1.12
-          : this.driftBoostTimer > 0
-            ? baseMaxMs * 1.09
-            : drafting
-              ? baseMaxMs * 1.06
-              : baseMaxMs,
+      this.boostPadTimer > 0
+        ? baseMaxMs * 1.16
+        : nosActive
+          ? baseMaxMs * 1.14
+          : slingshotActive
+            ? baseMaxMs * 1.12
+            : this.driftBoostTimer > 0
+              ? baseMaxMs * 1.09
+              : drafting
+                ? baseMaxMs * 1.06
+                : baseMaxMs,
     );
 
     if (nosJustStarted) {
@@ -5493,6 +5645,7 @@ export class RacingEngine {
     } else {
       if (wasDrifting && this.driftHoldSec >= 0.48 && p.forwardSpeed > 18 && throttleDown) {
         this.driftBoostTimer = 1.10;
+        this.jammerCharge = Math.min(100, this.jammerCharge + 12);
         p.forwardSpeed = Math.min(maxForwardMs, p.forwardSpeed + 5.4);
         const rawDriftCash = Math.round(this.driftHoldSec * 320);
         const comboOut = this.recordStyleEvent('drift_exit', Math.max(150, rawDriftCash));
@@ -5542,7 +5695,7 @@ export class RacingEngine {
     const handbrakeDown = this.input.handbrake || this.gamepadHandbrakeDown;
     const nitrousDown = this.input.nitrous || this.gamepadNitrousDown;
     const nosActive = nitrousDown && this.nitrous > 1 && throttleDown;
-    const boostFlare = nosActive || this.driftBoostTimer > 0;
+    const boostFlare = nosActive || this.driftBoostTimer > 0 || this.boostPadTimer > 0;
     const airborne = p.airHeight > 0.12;
     const driftSlip = airborne ? 0 : Math.min(1, Math.abs(p.lateralSpeed) / 7.8);
 
@@ -5793,9 +5946,20 @@ export class RacingEngine {
           this.placeSkidmark(wx, p.pos.y, wz, p.heading);
         }
         if (Math.random() < 0.55) {
+          const comboMult = this.styleComboState.multiplier;
+          const smokePalette =
+            comboMult >= 4
+              ? ['#FACC15', '#EC4899', '#38BDF8', '#A855F7', '#10B981']
+              : comboMult >= 2
+                ? ['#38BDF8', '#D946EF', '#22D3EE']
+                : null;
+          const smokeColor =
+            smokePalette && this.isDrifting
+              ? smokePalette[Math.floor(Math.random() * smokePalette.length)]
+              : surfaceColor;
           _v1.set(wx + (Math.random() - 0.5) * 0.25, p.pos.y + 0.16, wz + (Math.random() - 0.5) * 0.25);
           _v2.set((Math.random() - 0.5) * 2.2, 1.35 + Math.random() * 0.7, (Math.random() - 0.5) * 2.2);
-          this.spawnParticle(_v1, _v2, surfaceColor, 0.92, 0.54);
+          this.spawnParticle(_v1, _v2, smokeColor, smokePalette ? 1.05 : 0.92, 0.54);
         }
       }
     } else if (!airborne && this.weatherSnap.roadWetness > 0.32 && Math.abs(p.forwardSpeed) > 20 && Math.random() < 0.72) {
@@ -6375,15 +6539,32 @@ export class RacingEngine {
             const baseAirBonus = 650 + Math.round(r.airTimeTotal * 1100);
             const comboOut = this.recordStyleEvent('mega_air', baseAirBonus);
             this.nitrous = Math.min(100, this.nitrous + 20);
+            let airEscapeMsg = '';
+            if (r.airTimeTotal >= 0.45 && (this.pursuitState === 'pursuit' || this.pursuitState === 'cooldown')) {
+              let airStunned = 0;
+              for (let ci = 0; ci < this.cops.length; ci++) {
+                const cop = this.cops[ci];
+                if (!cop.wrecked && cop.pos.distanceToSquared(r.pos) < 38 * 38) {
+                  cop.hitStunTimer = Math.max(cop.hitStunTimer, 2.2);
+                  cop.vx *= 0.6;
+                  cop.vz *= 0.6;
+                  airStunned++;
+                }
+              }
+              this.losBrokenTimer += 1.2;
+              this.evadeProgress = Math.min(100, this.evadeProgress + 14);
+              this.recordStyleEvent('airborne_escape');
+              airEscapeMsg = airStunned > 0 ? ` · SHAKE-OFF +14% EVADE!` : ` · +14% EVADE`;
+            }
             this.pushCallout(
               comboOut.mult > 1
-                ? `MEGA AIR ${r.airTimeTotal.toFixed(1)}S x${comboOut.mult} · +$${comboOut.bountyAwarded.toLocaleString()} · NOS +20%`
-                : `MEGA AIR ${r.airTimeTotal.toFixed(1)}S · +$${comboOut.bountyAwarded.toLocaleString()} · NOS +20%`,
+                ? `MEGA AIR ${r.airTimeTotal.toFixed(1)}S x${comboOut.mult} · +$${comboOut.bountyAwarded.toLocaleString()} · NOS +20%${airEscapeMsg}`
+                : `MEGA AIR ${r.airTimeTotal.toFixed(1)}S · +$${comboOut.bountyAwarded.toLocaleString()} · NOS +20%${airEscapeMsg}`,
               'cyan',
             );
             for (let k = 0; k < 12; k++) {
               _v2.set((Math.random() - 0.5) * 11, 2.0 + Math.random() * 3.2, (Math.random() - 0.5) * 11);
-              this.spawnParticle(r.pos, _v2, k % 2 === 0 ? '#F59E0B' : '#FDE047', 0.72, 0.42);
+              this.spawnParticle(r.pos, _v2, k % 3 === 0 ? '#F59E0B' : k % 3 === 1 ? '#FDE047' : '#38BDF8', 0.72, 0.42);
             }
             this.spawnShockwave(r.pos.x, r.pos.y, r.pos.z, '#E2E8F0', 5.8, 0.4);
           }
@@ -6425,6 +6606,22 @@ export class RacingEngine {
       const sc = scHit.shortcut;
       if (r.activeShortcutId === null) {
         r.reachedShortcutCore = false;
+        if (
+          isPlayer &&
+          this.shortcutEscapeCooldown <= 0 &&
+          (this.pursuitState === 'pursuit' || this.pursuitState === 'cooldown')
+        ) {
+          this.shortcutEscapeCooldown = 8.0;
+          for (let ci = 0; ci < this.cops.length; ci++) {
+            const cop = this.cops[ci];
+            if (!cop.wrecked && cop.pos.distanceToSquared(r.pos) < 55 * 55) {
+              cop.hitStunTimer = Math.max(cop.hitStunTimer, 1.8);
+            }
+          }
+          this.evadeProgress = Math.min(100, this.evadeProgress + 18);
+          this.losBrokenTimer += 1.4;
+          this.pushCallout('SHORTCUT ESCAPE! UNITS LOSING TRAIL · +18% EVADE', 'emerald');
+        }
       }
       r.activeShortcutId = sc.id;
       if (scHit.frac >= sc.innerStartFrac + 0.06 && scHit.frac <= sc.innerEndFrac - 0.03) {
@@ -7207,11 +7404,88 @@ export class RacingEngine {
         }
       }
     }
+
+    for (let i = 0; i < this.track.boostPads.length; i++) {
+      const bp = this.track.boostPads[i];
+      if (bp.cooldown > 0) bp.cooldown = Math.max(0, bp.cooldown - dt);
+    }
+
+    for (let i = 0; i < this.track.pickups.length; i++) {
+      const pk = this.track.pickups[i];
+      if (pk.collected) {
+        pk.respawnTimer -= dt;
+        if (pk.respawnTimer <= 0) {
+          pk.collected = false;
+          pk.group.visible = true;
+        }
+      }
+    }
   }
 
   private updateTrackInteractions(_dt: number) {
     if (!this.track || !this.player) return;
     const p = this.player;
+
+    // Turbo Boost Pads (non-solid glowing road chevrons)
+    for (let i = 0; i < this.track.boostPads.length; i++) {
+      const bp = this.track.boostPads[i];
+      if (bp.cooldown <= 0 && p.airHeight < 1.3 && p.pos.distanceToSquared(bp.position) < 4.8 * 4.8) {
+        bp.cooldown = 1.6;
+        this.boostPadTimer = 0.95;
+        const padCapMs = (computeEffectiveStats(p.spec, this.raceParams!.playerConfig).topSpeedKmh / 3.6) * 1.16;
+        p.forwardSpeed = Math.min(padCapMs, Math.max(p.forwardSpeed, 22) + 7.5);
+        this.nitrous = Math.min(100, this.nitrous + 20);
+        this.jammerCharge = Math.min(100, this.jammerCharge + 12);
+        this.spawnShockwave(bp.position.x, bp.position.y + 0.1, bp.position.z, '#06B6D4', 6.4, 0.4);
+        this.spawnShockwave(bp.position.x, bp.position.y + 0.14, bp.position.z, '#D946EF', 4.4, 0.32);
+        for (let k = 0; k < 10; k++) {
+          _v2.set((Math.random() - 0.5) * 10, 2.2 + Math.random() * 3.5, (Math.random() - 0.5) * 10);
+          this.spawnParticle(bp.position, _v2, k % 2 === 0 ? '#06B6D4' : '#D946EF', 0.65, 0.42);
+        }
+        const comboOut = this.recordStyleEvent('boost_pad');
+        soundEngine.triggerBoostPad();
+        this.pushCallout(
+          comboOut.mult > 1
+            ? `TURBO PAD x${comboOut.mult}! +20% NOS · +12% EMP · +$${comboOut.bountyAwarded.toLocaleString()}`
+            : `TURBO PAD! +20% NOS · +12% EMP · +$${comboOut.bountyAwarded.toLocaleString()}`,
+          'cyan',
+        );
+      }
+    }
+
+    // Colorful Rotating Arcade Pickup Orbs
+    const confettiPalette = ['#FACC15', '#06B6D4', '#10B981', '#D946EF', '#FB7185'];
+    for (let i = 0; i < this.track.pickups.length; i++) {
+      const pk = this.track.pickups[i];
+      if (!pk.collected && p.airHeight < 2.2 && p.pos.distanceToSquared(pk.position) < 3.6 * 3.6) {
+        pk.collected = true;
+        pk.respawnTimer = 14;
+        pk.group.visible = false;
+        this.pickupsCollected++;
+        soundEngine.triggerPickupChime(pk.kind);
+        for (let k = 0; k < 10; k++) {
+          _v2.set((Math.random() - 0.5) * 9, 2.5 + Math.random() * 4.0, (Math.random() - 0.5) * 9);
+          this.spawnParticle(pk.position, _v2, confettiPalette[k % confettiPalette.length], 0.58, 0.48);
+        }
+        if (pk.kind === 'bounty') {
+          const comboOut = this.recordStyleEvent('pickup_orb', 1800);
+          this.pushCallout(`BOUNTY ORB! +$${comboOut.bountyAwarded.toLocaleString()} BOUNTY`, 'amber');
+        } else if (pk.kind === 'nitrous') {
+          this.nitrous = Math.min(100, this.nitrous + 35);
+          this.recordStyleEvent('pickup_orb', 400);
+          this.pushCallout('NITROUS ORB! +35% NOS RECHARGED', 'cyan');
+        } else if (pk.kind === 'repair') {
+          repairDamageGradually(p.damageState, 1.5, 'service_bay');
+          this.spikedTimer = 0;
+          this.recordStyleEvent('pickup_orb', 400);
+          this.pushCallout('REPAIR ORB! CHASSIS & TYRES RESTORED', 'emerald');
+        } else {
+          this.jammerCharge = Math.min(100, this.jammerCharge + 45);
+          this.recordStyleEvent('pickup_orb', 500);
+          this.pushCallout('EMP CELL! +45% JAMMER CHARGE', 'cyan');
+        }
+      }
+    }
 
     // Smashable Water Barrels (collision check in physics step)
     for (let i = 0; i < this.track.smashables.length; i++) {
@@ -7277,6 +7551,8 @@ export class RacingEngine {
               this.patrolsEnabled &&
               this.pursuitState === 'none' &&
               this.raceParams?.mode !== 'tollbooth' &&
+              this.raceElapsedMs > 4500 &&
+              this.jammerCloakTimer <= 0 &&
               (rounded >= 125 || rounded >= trap.targetKmh)
             ) {
               this.pursuitState = 'pursuit';
@@ -7301,12 +7577,17 @@ export class RacingEngine {
         this.spawnShockwave(pb.position.x, pb.position.y, pb.position.z, '#F59E0B', 8.5, 0.46);
         soundEngine.triggerImpact(0.95);
         this.sessionBounty += 2000;
+        this.jammerCharge = Math.min(100, this.jammerCharge + 30);
+        if (this.pursuitState === 'pursuit' || this.pursuitState === 'cooldown') {
+          this.evadeProgress = Math.min(100, this.evadeProgress + 28);
+          this.losBrokenTimer += 1.6;
+        }
         let knocked = 0;
         let firstKnockedCop: CopEntity | null = null;
 
-        for (let k = 0; k < 12; k++) {
+        for (let k = 0; k < 14; k++) {
           _v2.set((Math.random() - 0.5) * 14, 4 + Math.random() * 8, (Math.random() - 0.5) * 14);
-          this.spawnParticle(pb.position, _v2, '#F59E0B', 0.9, 0.7);
+          this.spawnParticle(pb.position, _v2, k % 3 === 0 ? '#F59E0B' : k % 3 === 1 ? '#FACC15' : '#38BDF8', 0.9, 0.7);
         }
         for (let d = 0; d < 4; d++) {
           _v1.set(pb.position.x + (Math.random() - 0.5) * 2.5, pb.position.y + 2.2, pb.position.z + (Math.random() - 0.5) * 2.5);
@@ -7324,7 +7605,7 @@ export class RacingEngine {
             knocked++;
             if (!firstKnockedCop) firstKnockedCop = cop;
             this.copsTakedowns++;
-            this.sessionBounty += 2500;
+            this.recordStyleEvent('takedown', 2500);
           }
         }
         if (knocked > 0) {
@@ -7335,8 +7616,8 @@ export class RacingEngine {
         }
         this.pushCallout(
           knocked > 0
-            ? `PURSUIT BREAKER! ${knocked} COP${knocked > 1 ? 'S' : ''} DOWN · +35% NOS`
-            : 'PURSUIT BREAKER TRIGGERED! +$2,000 BOUNTY',
+            ? `PURSUIT BREAKER! ${knocked} COP${knocked > 1 ? 'S' : ''} DOWN · +28% EVADE · +35% NOS`
+            : 'PURSUIT BREAKER! +$2,000 · +30% EMP · +28% EVADE',
           'amber',
         );
       }
@@ -7494,7 +7775,7 @@ export class RacingEngine {
             raceDiff === 'Easy' && this.raceParams.mode !== 'pursuit'
               ? POLICE_PATROL_EASY_SPEED_TRIGGER_KMH
               : POLICE_PATROL_SPEED_TRIGGER_KMH;
-          const triggered = evaluatePatrolPursuitTrigger({
+          const triggered = (bumpedPatrol || (this.raceElapsedMs > 4500 && this.jammerCloakTimer <= 0)) && evaluatePatrolPursuitTrigger({
             speedKmh: Math.abs(rc.forwardSpeed) * 3.6,
             distSq: dSq,
             detectRadiusM: POLICE_PATROL_DETECT_RADIUS_M + patrolRules.patrolDetectBonusM,
@@ -7561,11 +7842,12 @@ export class RacingEngine {
     }
 
     const heatSpec = HEAT_POLICE_SPECS[Math.max(1, Math.min(5, this.heatLevel))] ?? HEAT_POLICE_SPECS[1];
+    const rawDesiredCops = isPursuitFocused
+      ? heatSpec.desiredUnitsMax
+      : Math.min(heatSpec.desiredUnitsMax, Math.max(heatSpec.desiredUnitsMin, this.heatLevel));
     const desiredCops = Math.min(
       MAX_ACTIVE_POLICE_UNITS,
-      isPursuitFocused
-        ? heatSpec.desiredUnitsMax
-        : Math.min(heatSpec.desiredUnitsMax, Math.max(heatSpec.desiredUnitsMin, this.heatLevel + 1)),
+      Math.max(1, Math.round(rawDesiredCops * pursuitRules.copUnitCapScale)),
     );
 
     let activeNormalCops = 0;
@@ -7575,7 +7857,10 @@ export class RacingEngine {
 
     this.copSpawnTimer -= dt;
     if (activeNormalCops < desiredCops && this.copSpawnTimer <= 0) {
-      this.copSpawnTimer = Math.max(2.2, 4.8 - this.heatLevel * 0.45);
+      this.copSpawnTimer = Math.max(
+        4.0,
+        (7.6 - this.heatLevel * 0.65) * (raceDiff === 'Easy' ? 1.35 : raceDiff === 'Medium' ? 1.15 : 1.0),
+      );
       let leadRacer = p;
       for (let i = 0; i < this.racers.length; i++) {
         const cand = this.racers[i];
@@ -7607,10 +7892,13 @@ export class RacingEngine {
       }
     }
 
-    if (heatSpec.roadblockAllowed || (this.raceParams.mode === 'pursuit' && this.heatLevel >= 2)) {
+    const roadblockAllowedForDiff =
+      (heatSpec.roadblockAllowed || (this.raceParams.mode === 'pursuit' && this.heatLevel >= 2)) &&
+      !(raceDiff === 'Easy' && this.heatLevel <= 2);
+    if (roadblockAllowedForDiff) {
       this.nextRoadblockCooldown -= dt;
       if (this.nextRoadblockCooldown <= 0) {
-        this.nextRoadblockCooldown = Math.max(10.5, 22 - this.heatLevel * 2.25);
+        this.nextRoadblockCooldown = Math.max(12.5, (23 - this.heatLevel * 2.1) * pursuitRules.roadblockIntervalMult);
         const nSamp = this.track.samples.length;
         let rbIdx = (p.trackIdx + 95) % nSamp;
         for (let shift = 0; shift < 8; shift++) {
@@ -7640,46 +7928,44 @@ export class RacingEngine {
           if (!blocked) break;
           rbIdx = (rbIdx + 8) % nSamp;
         }
-        const rbLat = Math.min(7.4, this.track.roadHalfWidth * 0.64);
+        const rbLat = Math.min(6.4, this.track.roadHalfWidth * 0.56);
         if (this.heatLevel >= 5) {
-          // Condition 5 NFS Barrage: 5-unit staggered Cruiser + Heavy Rhino wall + twin spike strips + flares
-          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.92, true, false);
-          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.30, true, true);
-          this.spawnPoliceCruiser(rbIdx + 2, rbLat * 0.32, true, true);
-          this.spawnPoliceCruiser(rbIdx, rbLat * 0.92, true, false);
-          this.spawnPoliceCruiser(rbIdx + 3, 0, true, false);
-          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.55);
-          this.spawnSpikeStrip(rbIdx + 4, rbLat * 0.55);
-          this.spawnRoadblockFlare(rbIdx - 4, -rbLat * 0.78);
-          this.spawnRoadblockFlare(rbIdx - 4, rbLat * 0.78);
-          this.pushCallout('CONDITION 5 RPD BARRAGE + DOUBLE SPIKES AHEAD!', 'red');
-          this.pushRadio('Cross: Full 5-unit Rhino barricade deployed! Lock down the highway!');
-        } else if (this.heatLevel >= 4) {
-          // Heat 4 Heavy Barrage: 4-unit Cruiser/Rhino staggered wall + twin spikes + flares
+          // Condition 5 NFS Barrage: staggered wall with clear escape shoulders + spikes
           this.spawnPoliceCruiser(rbIdx, -rbLat * 0.85, true, false);
-          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.24, true, true);
-          this.spawnPoliceCruiser(rbIdx + 2, rbLat * 0.38, true, true);
-          this.spawnPoliceCruiser(rbIdx, rbLat * 0.90, true, false);
-          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.32);
-          this.spawnSpikeStrip(rbIdx + 4, rbLat * 0.52);
+          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.28, true, true);
+          this.spawnPoliceCruiser(rbIdx + 2, rbLat * 0.30, true, true);
+          this.spawnPoliceCruiser(rbIdx, rbLat * 0.85, true, false);
+          this.spawnPoliceCruiser(rbIdx + 3, 0, true, false);
+          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.50);
+          this.spawnSpikeStrip(rbIdx + 4, rbLat * 0.50);
           this.spawnRoadblockFlare(rbIdx - 4, -rbLat * 0.72);
           this.spawnRoadblockFlare(rbIdx - 4, rbLat * 0.72);
-          this.pushCallout('HEAT 4 RHINO BARRAGE + SPIKE STRIPS AHEAD!', 'red');
+          this.pushCallout('CONDITION 5 RPD BARRAGE — HIT SHOULDERS OR TAIL UNITS!', 'red');
+          this.pushRadio('Cross: Full 5-unit Rhino barricade deployed! Lock down the highway!');
+        } else if (this.heatLevel >= 4) {
+          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.80, true, false);
+          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.22, true, true);
+          this.spawnPoliceCruiser(rbIdx + 2, rbLat * 0.34, true, true);
+          this.spawnPoliceCruiser(rbIdx, rbLat * 0.82, true, false);
+          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.30);
+          this.spawnSpikeStrip(rbIdx + 4, rbLat * 0.48);
+          this.spawnRoadblockFlare(rbIdx - 4, -rbLat * 0.68);
+          this.spawnRoadblockFlare(rbIdx - 4, rbLat * 0.68);
+          this.pushCallout('HEAT 4 RHINO BARRAGE — THREAD THE OUTER SHOULDER!', 'red');
           this.pushRadio('Dispatch: Multi-unit Rhino blockade & spike wall set ahead!');
         } else if (this.heatLevel >= 3) {
-          // Heat 3 Tactical Barrage: 3-unit angled wall with Heavy Rhino anchor + double spike
-          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.80, true, false);
+          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.74, true, false);
           this.spawnPoliceCruiser(rbIdx + 1, 0, true, true);
-          this.spawnPoliceCruiser(rbIdx, rbLat * 0.80, true, false);
-          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.38);
-          this.spawnSpikeStrip(rbIdx + 3, rbLat * 0.42);
-          this.spawnRoadblockFlare(rbIdx - 3, -rbLat * 0.65);
-          this.spawnRoadblockFlare(rbIdx - 3, rbLat * 0.65);
-          this.pushCallout('HEAT 3 RHINO ROADBLOCK + SPIKE BARRAGE AHEAD!', 'red');
+          this.spawnPoliceCruiser(rbIdx, rbLat * 0.74, true, false);
+          this.spawnSpikeStrip(rbIdx + 2, -rbLat * 0.35);
+          this.spawnSpikeStrip(rbIdx + 3, rbLat * 0.38);
+          this.spawnRoadblockFlare(rbIdx - 3, -rbLat * 0.62);
+          this.spawnRoadblockFlare(rbIdx - 3, rbLat * 0.62);
+          this.pushCallout('HEAT 3 ROADBLOCK AHEAD — THREAD THE SHOULDER!', 'red');
           this.pushRadio('Unit 14: 3-unit Heavy Rhino blockade and twin spikes across lanes!');
         } else {
-          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.58, true, false);
-          this.spawnPoliceCruiser(rbIdx, rbLat * 0.58, true, false);
+          this.spawnPoliceCruiser(rbIdx, -rbLat * 0.54, true, false);
+          this.spawnPoliceCruiser(rbIdx, rbLat * 0.54, true, false);
           this.spawnSpikeStrip(rbIdx + 2, 0);
           this.pushCallout('ROADBLOCK + SPIKE STRIP AHEAD — THREAD THE SHOULDER!', 'red');
           this.pushRadio('Unit 14: Roadblock and spike strip deployed — watch the shoulders!');
@@ -7705,17 +7991,20 @@ export class RacingEngine {
           sp.hit = true;
           sp.mesh.visible = false;
           if (rc.isPlayer) {
-            this.spikedTimer = 3.0;
-            applyTyreSpikeOrLandingDamage(rc.damageState, 0.32, 0.08);
-            p.forwardSpeed *= 0.68;
-            this.camShake = 0.48;
-            soundEngine.triggerImpact(0.9);
-            this.pushCallout('TIRES SHREDDED BY SPIKE STRIP! 3S RECOVERY', 'red');
-            this.pushRadio('Unit 14: Suspect rolled over spike strips! Speed dropping — box them in!');
+            this.spikedTimer = pursuitRules.spikeDurationSec;
+            applyTyreSpikeOrLandingDamage(rc.damageState, 0.22, 0.05);
+            p.forwardSpeed *= 0.78;
+            this.camShake = 0.42;
+            soundEngine.triggerImpact(0.85);
+            this.pushCallout(
+              `SPIKE STRIP HIT! ${pursuitRules.spikeDurationSec.toFixed(1)}S RECOVERY · [F] EMP CLEARS`,
+              'red',
+            );
+            this.pushRadio('Unit 14: Suspect clipped a spike strip! Keep pressure on.');
           } else {
-            rc.copSlowdownTimer = 1.8;
-            applyTyreSpikeOrLandingDamage(rc.damageState, 0.25, 0.05);
-            rc.forwardSpeed *= 0.65;
+            rc.copSlowdownTimer = 1.6;
+            applyTyreSpikeOrLandingDamage(rc.damageState, 0.22, 0.05);
+            rc.forwardSpeed *= 0.68;
             this.pushCallout(`${rc.name} HIT SPIKE STRIP!`, 'cyan');
             this.pushRadio(`Unit 14: ${rc.name} hit the spike strip — closing in!`);
           }
@@ -7901,11 +8190,18 @@ export class RacingEngine {
         const steerLimit = heatSpec.maxSteerRate * (1 - wet * 0.16) * (cop.hitStunTimer > 0 ? 0.5 : 1.0);
         cop.heading += THREE.MathUtils.clamp(diff * 4.8, -steerLimit, steerLimit) * dt;
 
-        // Real physics velocity-vector integration with wet-road slip and intercept pressure
+        // Real physics velocity-vector integration with difficulty fairness scaling & hit-stun cap
         const baseCopKmh = cop.isRhino ? heatSpec.rhinoTopSpeedKmh : heatSpec.topSpeedKmh;
-        const cornerScale = 1 - Math.min(0.20, Math.abs(diff) * 0.25) - wet * 0.08;
-        const interceptSurge = !cop.isHeadOn && targetDist > 20 ? 1 + Math.min(0.14, (targetDist - 20) / 300) : 1.0;
-        const targetMaxSpeed = (baseCopKmh / 3.6) * Math.max(0.60, cornerScale) * interceptSurge;
+        const effectiveCopKmh = computeEffectiveCopTargetSpeedKmh({
+          baseCopTopSpeedKmh: baseCopKmh,
+          difficulty: raceDiff,
+          cornerAngleRad: diff,
+          roadWetness: wet,
+          hitStunActive: cop.hitStunTimer > 0,
+          isHeadOn: Boolean(cop.isHeadOn),
+          targetDistM: targetDist,
+        });
+        const targetMaxSpeed = effectiveCopKmh / 3.6;
 
         const fwdX = -Math.sin(cop.heading);
         const fwdZ = -Math.cos(cop.heading);
@@ -7915,9 +8211,10 @@ export class RacingEngine {
         let fwdVel = cop.vx * fwdX + cop.vz * fwdZ;
         let latVel = cop.vx * rightX + cop.vz * rightZ;
 
-        const copAccel = heatSpec.accelMps2 * (cop.isRhino ? 0.84 : 1.0) * (1 - wet * 0.16);
+        const copAccel =
+          heatSpec.accelMps2 * pursuitRules.copAccelScale * (cop.isRhino ? 0.84 : 1.0) * (1 - wet * 0.16);
         if (cop.hitStunTimer > 0) {
-          fwdVel = THREE.MathUtils.damp(fwdVel, targetMaxSpeed * 0.6, 2.2, dt);
+          fwdVel = THREE.MathUtils.damp(fwdVel, targetMaxSpeed, 2.8, dt);
         } else if (fwdVel < targetMaxSpeed) {
           fwdVel = Math.min(targetMaxSpeed, fwdVel + copAccel * dt);
         } else {
@@ -8179,6 +8476,7 @@ export class RacingEngine {
           cop.wreckTimer = 7;
           applyCarVisualDamage(cop.visual, 0.9, 0.5, 0.65, true, true, false, false, true);
           this.copsTakedowns++;
+          this.jammerCharge = Math.min(100, this.jammerCharge + 25);
           const baseReward = cop.isRhino ? 4500 : cop.isRoadblock ? 3000 : 2500;
           const comboOut = this.recordStyleEvent('takedown', baseReward);
           this.nitrous = Math.min(100, this.nitrous + 25);
@@ -8242,22 +8540,47 @@ export class RacingEngine {
       }
     }
 
-    // Honest Line-of-Sight check: tunnel occlusion, cooldown bay cover, LOS-breaking shortcuts, & Heat 4+ chopper sweep windows
+    // Honest Line-of-Sight check: tunnel occlusion, Safe House paint-swap bays, EMP cloak, shortcuts & Heat 4+ chopper
     this.chopperSweepClock = (this.chopperSweepClock + rawDt) % CHOPPER_SWEEP_PERIOD_SEC;
     const inTunnel = this.isPlayerInTunnel();
     const inPlayerShortcut = p.activeShortcutId !== null;
-    this.inCooldownZone = this.track.cooldownZones.some(
-      (z) => p.pos.distanceToSquared(z.position) < z.radius * z.radius,
-    );
+    const empCloakActive = this.jammerCloakTimer > 0;
+    const chopperBlinded = this.chopperJammedTimer > 0;
+    let activeCooldownBayIdx = -1;
+    for (let zi = 0; zi < this.track.cooldownZones.length; zi++) {
+      const z = this.track.cooldownZones[zi];
+      if (p.pos.distanceToSquared(z.position) < z.radius * z.radius) {
+        activeCooldownBayIdx = zi;
+        break;
+      }
+    }
+    this.inCooldownZone = activeCooldownBayIdx >= 0;
+
+    if (this.inCooldownZone && (this.baySwapCooldowns[activeCooldownBayIdx] ?? 0) <= 0) {
+      this.baySwapCooldowns[activeCooldownBayIdx] = 12;
+      repairDamageGradually(p.damageState, 5.0, 'service_bay');
+      this.spikedTimer = 0;
+      this.bustProgress = 0;
+      this.evadeProgress = Math.min(100, this.evadeProgress + 30);
+      this.losBrokenTimer = Math.max(this.losBrokenTimer, POLICE_LOS_BREAK_GRACE_SEC);
+      soundEngine.triggerPickupChime('repair');
+      for (let k = 0; k < 12; k++) {
+        _v2.set((Math.random() - 0.5) * 10, 2.5 + Math.random() * 4.0, (Math.random() - 0.5) * 10);
+        this.spawnParticle(p.pos, _v2, k % 2 === 0 ? '#10B981' : '#34D399', 0.62, 0.48);
+      }
+      this.pushCallout('SAFE HOUSE SWAP! +30% EVADE · FULL REPAIR', 'emerald');
+    }
+
     const effectiveLos =
-      inTunnel || this.inCooldownZone
-        ? Math.min(28, heatSpec.losRangeM * 0.35)
+      inTunnel || this.inCooldownZone || empCloakActive
+        ? Math.min(24, heatSpec.losRangeM * 0.30)
         : inPlayerShortcut
           ? Math.min(54, heatSpec.losRangeM * 0.46)
           : heatSpec.losRangeM;
     const heliSweepWindowActive = this.chopperSweepClock <= CHOPPER_SWEEP_LOCK_WINDOW_SEC;
     const heliLock =
       heatSpec.helicopterLocked &&
+      !chopperBlinded &&
       heliSweepWindowActive &&
       !inTunnel &&
       !this.inCooldownZone &&
@@ -8272,14 +8595,20 @@ export class RacingEngine {
         this.pursuitState = 'cooldown';
         this.pushCallout(
           inTunnel
-            ? 'TUNNEL COVER — LOS BROKEN! EVADING...'
-            : 'COOLDOWN — HEAD FOR GREEN HIDING BAYS',
+            ? 'TUNNEL COVER — LOS BROKEN! EVADING FASTER'
+            : empCloakActive
+              ? 'EMP RADAR CLOAK — EVADING!'
+              : 'COOLDOWN — HEAD FOR GREEN SAFE HOUSE OR TUNNEL',
           'emerald',
         );
         this.pushRadio('Dispatch: Lost visual on suspect. Sweeping perimeter.');
       }
       if (this.pursuitState === 'cooldown') {
-        const evadeRate = this.inCooldownZone ? POLICE_COOLDOWN_BAY_EVADE_RATE : POLICE_COOLDOWN_EVADE_BASE_RATE;
+        const evadeRate = this.inCooldownZone
+          ? POLICE_COOLDOWN_BAY_EVADE_RATE
+          : inTunnel
+            ? POLICE_COOLDOWN_EVADE_BASE_RATE * 1.65
+            : POLICE_COOLDOWN_EVADE_BASE_RATE;
         this.evadeProgress = Math.min(100, this.evadeProgress + rawDt * evadeRate);
         this.bustProgress = Math.max(0, this.bustProgress - rawDt * 48);
 
@@ -8312,14 +8641,14 @@ export class RacingEngine {
       this.evadeProgress = Math.max(0, this.evadeProgress - rawDt * 12);
 
       const playerSpeedKmh = Math.abs(p.forwardSpeed) * 3.6;
-      if (closestCopDistToPlayer < 11.5 && playerSpeedKmh < 20) {
+      if (closestCopDistToPlayer < 10.2 && playerSpeedKmh < pursuitRules.bustThresholdKmh) {
         let copsNearby = 0;
         for (let ci = 0; ci < this.cops.length; ci++) {
           if (!this.cops[ci].wrecked && this.cops[ci].pos.distanceToSquared(p.pos) < 13.5 * 13.5) {
             copsNearby++;
           }
         }
-        const bustRate = ((this.spikedTimer > 0 ? 34 : 25) + (copsNearby >= 2 ? 14 : 0)) * pursuitRules.bustRateMult;
+        const bustRate = ((this.spikedTimer > 0 ? 30 : 22) + (copsNearby >= 2 ? 12 : 0)) * pursuitRules.bustRateMult;
         this.bustProgress = Math.min(100, this.bustProgress + rawDt * bustRate);
         if (this.bustProgress >= 100) {
           this.pursuitState = 'busted';
@@ -9271,6 +9600,14 @@ export class RacingEngine {
       const b = this.track.pursuitBreakers[i];
       if (!b.triggered) pushBlip(b.position.x, b.position.z, 'breaker');
     }
+    for (let i = 0; i < this.track.boostPads.length; i++) {
+      const bp = this.track.boostPads[i];
+      pushBlip(bp.position.x, bp.position.z, 'boostpad');
+    }
+    for (let i = 0; i < this.track.pickups.length; i++) {
+      const pk = this.track.pickups[i];
+      if (!pk.collected) pushBlip(pk.position.x, pk.position.z, 'pickup');
+    }
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i];
       if (!r.isPlayer && !r.knockedOut && !r.busted) pushBlip(r.pos.x, r.pos.z, 'rival');
@@ -9646,6 +9983,21 @@ export class RacingEngine {
           this.patrolsEnabled &&
           (HEAT_POLICE_SPECS[Math.max(1, Math.min(5, this.heatLevel))]?.helicopterLocked ?? false),
       ),
+      chopperJammedTimer: Number(this.chopperJammedTimer.toFixed(1)),
+      jammerCharge: Math.round(this.jammerCharge),
+      jammerReady: this.jammerCharge >= 100,
+      jammerActiveTimer: Number(this.jammerCloakTimer.toFixed(1)),
+      pickupsCollected: this.pickupsCollected,
+      activeEscapeHint:
+        this.pursuitState === 'pursuit' || this.pursuitState === 'cooldown'
+          ? this.spikedTimer > 0 && this.jammerCharge >= 100
+            ? 'PRESS [F] EMP JAMMER TO CLEAR SPIKES & STUN COPS'
+            : this.jammerCharge >= 100
+              ? 'EMP READY [F] — STUN PURSUERS & BLIND CHOPPER'
+              : this.pursuitState === 'cooldown'
+                ? 'ENTER GREEN SAFE HOUSE OR TUNNEL TO EVADE FAST'
+                : 'HIT BREAKERS, SHORTCUTS, OR RAMPS TO SHAKE COPS'
+          : null,
       takedownCamActive: this.takedownCamTimer > 0 && !this.outroActive,
       rearThreat,
       overtakesCount: this.overtakeTracker.totalOvertakes,
@@ -9782,6 +10134,7 @@ export class RacingEngine {
     const btnBack = Boolean(pad.buttons[8]?.pressed);
     const btnStart = Boolean(pad.buttons[9]?.pressed);
     const btnDpadUp = Boolean(pad.buttons[12]?.pressed);
+    const btnDpadDown = Boolean(pad.buttons[13]?.pressed);
 
     this.gamepadThrottleAxis = Math.max(rt, btnA ? 1 : 0);
     this.gamepadBrakeAxis = Math.max(lt, btnX ? 1 : 0);
@@ -9800,9 +10153,13 @@ export class RacingEngine {
     if (btnDpadUp && !this.gamepadPrevReset && this.mode === 'race' && !this.outroActive) {
       this.resetPlayerToTrack();
     }
+    if (btnDpadDown && !this.gamepadPrevJammer && this.mode === 'race' && !this.outroActive) {
+      this.triggerEmpJammer();
+    }
     this.gamepadPrevStart = btnStart;
     this.gamepadPrevCam = btnBack;
     this.gamepadPrevReset = btnDpadUp;
+    this.gamepadPrevJammer = btnDpadDown;
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -9866,6 +10223,8 @@ export class RacingEngine {
         this.setShowGhost(next);
         this.pushCallout(next ? 'BEST GHOST: ON' : 'BEST GHOST: OFF', 'cyan');
         this.callbacks.onToggleGhost?.(next);
+      } else if (matchesKeyBinding(c, b.jammer.primary, b.jammer.secondary)) {
+        this.triggerEmpJammer();
       }
     }
   };

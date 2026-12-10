@@ -128,17 +128,61 @@ export function buildFairAiConfig(
       playerConfig.tiresLevel) *
     0.25;
   const profileOffset = DIFFICULTY_AI_PROFILES[difficulty].upgradeOffset;
+  let tierBase: number;
+  let tireBoost: number;
+  if (difficulty === 'Easy') {
+    tierBase =
+      playerAvg -
+      0.35 +
+      aiTierBoost * 0.15 +
+      (isBoss ? 0.35 : 0) +
+      slotOffset * 0.15;
+    const clamped = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase)));
+    tireBoost = clamped;
+    return {
+      ownerId: 'ai',
+      carId: spec.id,
+      engineLevel: clamped,
+      turboLevel: clamped,
+      nitrousLevel: clamped,
+      tiresLevel: tireBoost,
+      paintHex: spec.defaultPaint,
+      livery: spec.defaultLivery,
+      rimStyle: 'chrome',
+    };
+  }
+  if (difficulty === 'Medium') {
+    tierBase =
+      playerAvg -
+      0.15 +
+      aiTierBoost * 0.18 +
+      (isBoss ? 0.30 : 0) +
+      slotOffset * 0.15;
+    const clamped = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase)));
+    tireBoost = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase + 0.15)));
+    return {
+      ownerId: 'ai',
+      carId: spec.id,
+      engineLevel: clamped,
+      turboLevel: clamped,
+      nitrousLevel: clamped,
+      tiresLevel: tireBoost,
+      paintHex: spec.defaultPaint,
+      livery: spec.defaultLivery,
+      rimStyle: 'chrome',
+    };
+  }
   const diffOffset =
-    (difficulty === 'Easy' ? 0.35 : difficulty === 'Medium' ? 0.75 : difficulty === 'Hard' ? 1.2 : 1.7) +
+    (difficulty === 'Hard' ? 1.2 : 1.7) +
     profileOffset * 0.25;
-  const tierBase =
+  tierBase =
     Math.max(2.0, playerAvg * 1.02 + 0.35) +
     aiTierBoost * 0.45 +
     (isBoss ? 0.85 : 0) +
     diffOffset +
     slotOffset * 0.25;
   const clamped = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase)));
-  const tireBoost = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase + 0.9)));
+  tireBoost = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tierBase + 0.9)));
   return {
     ownerId: 'ai',
     carId: spec.id,
@@ -506,8 +550,9 @@ export function stepAiRacerPhysics(
   const surfMu = THREE.MathUtils.lerp(baseDryMu, 0.90, THREE.MathUtils.clamp(roadWetness, 0, 1));
   const bankGripBonus = 1 + Math.min(0.24, Math.abs(info.bankAngle) * 1.05);
   const confScale = 1 + (profile.cornerConfidence - 1) * 0.90;
+  const baseCornerGrip = difficulty === 'Easy' ? 15.8 : difficulty === 'Medium' ? 17.8 : 21.2;
   const gripBudget =
-    21.2 *
+    baseCornerGrip *
     surfMu *
     bankGripBonus *
     tuning.tireGripMultiplier *
@@ -1011,20 +1056,27 @@ export function stepAiRacerPhysics(
   brain.adaptiveMult = brain.rubberMult;
 
   const baseTargetPace = computeTargetPaceFromSkill(difficulty, brain.skill);
+  const flowScale = difficulty === 'Easy' ? 0.0 : difficulty === 'Medium' ? 0.32 : 1.0;
   const startFlowBonus =
     raceElapsedSec < AI_TUNING_CONFIG.RACE_FLOW.startBoostDurationSec &&
     ai.totalProgress < AI_TUNING_CONFIG.RACE_FLOW.startBoostProgressEnd
-      ? AI_TUNING_CONFIG.RACE_FLOW.startPaceBonus
+      ? AI_TUNING_CONFIG.RACE_FLOW.startPaceBonus * flowScale
       : 0;
-  const finalLapBonus = isFinalLap ? AI_TUNING_CONFIG.RACE_FLOW.finalLapPaceBonus : 0;
+  const finalLapBonus = isFinalLap ? AI_TUNING_CONFIG.RACE_FLOW.finalLapPaceBonus * flowScale : 0;
 
   const playerStats = computeEffectiveStats(player.spec, playerConfig ?? brain.simConfig);
   const playerTopSpeedMs = playerStats.topSpeedKmh / 3.6;
-  const hardTopCapMs = playerTopSpeedMs * AI_TUNING_CONFIG.MAX_TOP_SPEED_OVER_PLAYER_RATIO;
+  const diffTopCapRatio =
+    difficulty === 'Easy'
+      ? 0.90
+      : difficulty === 'Medium'
+        ? 0.96
+        : AI_TUNING_CONFIG.MAX_TOP_SPEED_OVER_PLAYER_RATIO;
+  const hardTopCapMs = playerTopSpeedMs * diffTopCapRatio;
 
   // Dynamic chassis parity floor: prevents rivals from being helpless if player uses a faster shop/boss chassis
   const parityFloor =
-    difficulty === 'Easy' ? 0.99 : difficulty === 'Medium' ? 1.02 : difficulty === 'Hard' ? 1.04 : 1.05;
+    difficulty === 'Easy' ? 0.86 : difficulty === 'Medium' ? 0.94 : difficulty === 'Hard' ? 1.04 : 1.05;
   const effectiveAiTopMs = Math.max(stats.topSpeedKmh / 3.6, playerTopSpeedMs * parityFloor);
 
   // Far-gap straightaway pursuit surge scaled by live catch-up intensity
@@ -1033,7 +1085,7 @@ export function stepAiRacerPhysics(
       ? THREE.MathUtils.clamp(
           (gapMeters - 35) / 280,
           0,
-          difficulty === 'Easy' ? 0.05 : difficulty === 'Medium' ? 0.09 : 0.14,
+          difficulty === 'Easy' ? 0.02 : difficulty === 'Medium' ? 0.045 : 0.14,
         ) * dynScale.catchUpIntensity
       : 0;
 
@@ -1085,18 +1137,21 @@ export function stepAiRacerPhysics(
   const straightEnough = isHighDifficulty
     ? curvatureNear < 0.29 && curvatureMid < 0.33 && Math.abs(angleDiff) < 0.40
     : curvatureNear < 0.23 && curvatureMid < 0.26 && Math.abs(angleDiff) < 0.34;
-  const baseNosThreshold = isHighDifficulty ? 5 : difficulty === 'Medium' ? 11 : 20;
+  const baseNosThreshold = isHighDifficulty ? 5 : difficulty === 'Medium' ? 22 : 42;
   const minNosThreshold = Math.max(4, Math.round(baseNosThreshold / Math.max(0.85, dynScale.nosAggressionScale)));
   if (brain.nosBurstTimer <= 0 && brain.nitrous > minNosThreshold && straightEnough && absSpeed > 12) {
     const exitSurgeReady = brain.driftBoostTimer > 0.15;
-    const launchBoostWindow = raceElapsedSec > 0.25 && raceElapsedSec < 6.5 && difficulty !== 'Easy';
+    const launchBoostWindow = raceElapsedSec > 0.25 && raceElapsedSec < 6.5 && isHighDifficulty;
     const overtakePush =
       drafting ||
       brain.actionTag === 'PASS' ||
-      gapMeters > (isHighDifficulty ? -160 : difficulty === 'Medium' ? -36 : 4) ||
+      gapMeters > (isHighDifficulty ? -160 : difficulty === 'Medium' ? 8 : 32) ||
       isFinalLap ||
-      dynScale.effectiveChallenge > 0.65;
-    const instantTrigger = exitSurgeReady || launchBoostWindow || (overtakePush && brain.nitrous > (isHighDifficulty ? 14 : 18));
+      (isHighDifficulty && dynScale.effectiveChallenge > 0.65);
+    const instantTrigger =
+      (isHighDifficulty && exitSurgeReady) ||
+      launchBoostWindow ||
+      (isHighDifficulty && overtakePush && brain.nitrous > 14);
     if (
       instantTrigger ||
       (overtakePush &&
@@ -1105,14 +1160,15 @@ export function stepAiRacerPhysics(
             dynScale.nosAggressionScale *
             (1.2 + aiSettings.aggression * 0.8) *
             rawFixedDt *
-            6.5)
+            (isHighDifficulty ? 6.5 : difficulty === 'Medium' ? 3.2 : 1.6))
     ) {
-      brain.nosBurstTimer = (isHighDifficulty ? 2.85 : 1.95) + Math.random() * 0.85;
+      brain.nosBurstTimer =
+        (isHighDifficulty ? 2.85 : difficulty === 'Medium' ? 1.55 : 1.15) + Math.random() * 0.65;
     }
   }
   const nosActive = brain.nosBurstTimer > 0 && brain.nitrous > 2;
   if (nosActive) {
-    brain.nitrous = Math.max(0, brain.nitrous - rawFixedDt * (isHighDifficulty ? 9.5 : 14.0));
+    brain.nitrous = Math.max(0, brain.nitrous - rawFixedDt * (isHighDifficulty ? 9.5 : 16.0));
     if (
       brain.actionTag !== 'PASS' &&
       brain.actionTag !== 'DRAFT' &&
@@ -1124,7 +1180,10 @@ export function stepAiRacerPhysics(
   } else {
     brain.nitrous = Math.min(
       100,
-      brain.nitrous + rawFixedDt * ((isHighDifficulty ? 16.5 : difficulty === 'Medium' ? 10.2 : 8.2) + (drafting ? 13.5 : 0)),
+      brain.nitrous +
+        rawFixedDt *
+          ((isHighDifficulty ? 16.5 : difficulty === 'Medium' ? 6.8 : 4.2) +
+            (drafting ? (isHighDifficulty ? 13.5 : difficulty === 'Medium' ? 9.5 : 6.0) : 0)),
     );
   }
 
@@ -1136,14 +1195,14 @@ export function stepAiRacerPhysics(
     THREE.MathUtils.clamp(brain.skill, 0, 1),
   );
   const diffMistakeScale =
-    difficulty === 'Expert' || difficulty === 'Hard' ? 0.0 : difficulty === 'Medium' ? 0.14 : 0.36;
+    difficulty === 'Expert' || difficulty === 'Hard' ? 0.0 : difficulty === 'Medium' ? 1.15 : 2.4;
   const effectiveMistakeProb = THREE.MathUtils.clamp(
     skillMistakeProb *
       traits.mistakeMult *
       aiSettings.mistakeRate *
       diffMistakeScale *
       dynScale.mistakeScale *
-      (isFinalLap ? AI_TUNING_CONFIG.RACE_FLOW.finalLapMistakeScale : 1.0),
+      (isFinalLap && isHighDifficulty ? AI_TUNING_CONFIG.RACE_FLOW.finalLapMistakeScale : 1.0),
     0,
     0.95,
   );
@@ -1163,18 +1222,22 @@ export function stepAiRacerPhysics(
     brain.mistakeCooldown = Math.max(0, brain.mistakeCooldown - rawFixedDt);
     if (
       brain.mistakeCooldown <= 0 &&
-      effectiveMistakeProb > 0.02 &&
+      effectiveMistakeProb > 0.005 &&
       (curvatureNear > 0.16 || curvatureMid > 0.20) &&
       absSpeed > 36
     ) {
+      const cooldownScale = difficulty === 'Easy' ? 0.65 : difficulty === 'Medium' ? 0.85 : 1.0;
+      const durationScale = difficulty === 'Easy' ? 1.8 : difficulty === 'Medium' ? 1.35 : 1.0;
       brain.mistakeCooldown =
-        mistakeCfg.cooldownMinSec +
-        Math.random() * (mistakeCfg.cooldownMaxSec - mistakeCfg.cooldownMinSec);
+        (mistakeCfg.cooldownMinSec +
+          Math.random() * (mistakeCfg.cooldownMaxSec - mistakeCfg.cooldownMinSec)) *
+        cooldownScale;
       if (Math.random() < effectiveMistakeProb) {
         brain.mistakeCount++;
         brain.mistakeTimer =
-          mistakeCfg.durationMinSec +
-          Math.random() * (mistakeCfg.durationMaxSec - mistakeCfg.durationMinSec);
+          (mistakeCfg.durationMinSec +
+            Math.random() * (mistakeCfg.durationMaxSec - mistakeCfg.durationMinSec)) *
+          durationScale;
         const kindRoll = Math.random();
         const dirSign = Math.random() > 0.5 ? 1 : -1;
         if (kindRoll < 0.36) {
@@ -1185,7 +1248,8 @@ export function stepAiRacerPhysics(
           brain.mistakeSteerBias = dirSign * (mistakeCfg.lineDriftOffsetM / 14);
         } else {
           brain.mistakeKind = 'slow_exit';
-          brain.mistakeExitThrottle = mistakeCfg.slowExitThrottle;
+          brain.mistakeExitThrottle =
+            difficulty === 'Easy' ? 0.84 : difficulty === 'Medium' ? 0.90 : mistakeCfg.slowExitThrottle;
           brain.mistakeSteerBias = 0;
         }
         if (brain.actionTag !== 'SHORTCUT') {
@@ -1226,9 +1290,9 @@ export function stepAiRacerPhysics(
 
   const nosTopCapMs =
     difficulty === 'Easy'
-      ? hardTopCapMs
+      ? Math.max(hardTopCapMs, playerTopSpeedMs * 0.96)
       : playerTopSpeedMs *
-        (difficulty === 'Expert' ? 1.30 : difficulty === 'Hard' ? 1.24 : 1.13);
+        (difficulty === 'Expert' ? 1.30 : difficulty === 'Hard' ? 1.24 : 1.04);
   const driftBoostActive = brain.driftBoostTimer > 0;
   const nosHeadroomMs = Math.min(
     nosActive
@@ -1321,28 +1385,38 @@ export function stepAiRacerPhysics(
     nosActive || driftBoostActive ? nosTopCapMs : hardTopCapMs,
   );
 
-  const effectiveAccelStat = Math.min(
-    100,
-    Math.max(
-      stats.accel,
-      playerStats.accel *
-        (difficulty === 'Easy'
-          ? 0.98
-          : difficulty === 'Medium'
-            ? 1.04
-            : difficulty === 'Hard'
-              ? 1.08
-              : 1.12),
-    ) *
-      (1.0 + baseTargetPace * 0.16) *
-      aiSettings.pace,
-  );
-  const effectiveHandlingStat = Math.min(
-    100,
-    Math.max(stats.handling, playerStats.handling) *
-      profile.cornerConfidence *
-      (1 + (dynScale.cornerAggressionScale - 1) * 0.35),
-  );
+  const effectiveAccelStat =
+    difficulty === 'Easy'
+      ? Math.min(100, Math.min(stats.accel, playerStats.accel * 0.92) * 0.90 * aiSettings.pace)
+      : difficulty === 'Medium'
+        ? Math.min(100, Math.min(stats.accel, playerStats.accel * 1.02) * 0.97 * aiSettings.pace)
+        : Math.min(
+            100,
+            Math.max(stats.accel, playerStats.accel * (difficulty === 'Hard' ? 1.08 : 1.12)) *
+              (1.0 + baseTargetPace * 0.16) *
+              aiSettings.pace,
+          );
+  const effectiveHandlingStat =
+    difficulty === 'Easy'
+      ? Math.min(
+          100,
+          Math.min(stats.handling, playerStats.handling * 0.96) *
+            profile.cornerConfidence *
+            (1 + (dynScale.cornerAggressionScale - 1) * 0.25),
+        )
+      : difficulty === 'Medium'
+        ? Math.min(
+            100,
+            Math.min(stats.handling, playerStats.handling * 1.03) *
+              profile.cornerConfidence *
+              (1 + (dynScale.cornerAggressionScale - 1) * 0.30),
+          )
+        : Math.min(
+            100,
+            Math.max(stats.handling, playerStats.handling) *
+              profile.cornerConfidence *
+              (1 + (dynScale.cornerAggressionScale - 1) * 0.35),
+          );
 
   const sIn = brain.stepIn;
   sIn.dt = dt;

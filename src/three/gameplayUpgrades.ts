@@ -329,7 +329,11 @@ export type StyleComboEventType =
   | 'shortcut'
   | 'roadblock'
   | 'takedown'
-  | 'overtake';
+  | 'overtake'
+  | 'jammer_escape'
+  | 'boost_pad'
+  | 'pickup_orb'
+  | 'airborne_escape';
 
 export interface StyleComboState {
   multiplier: number; // 1..5
@@ -364,6 +368,10 @@ const STYLE_EVENT_POINTS: Record<StyleComboEventType, { stylePts: number; baseBo
   roadblock: { stylePts: 900, baseBounty: 1500, streakWeight: 2 },
   takedown: { stylePts: 1200, baseBounty: 2500, streakWeight: 2 },
   overtake: { stylePts: 550, baseBounty: 350, streakWeight: 1 },
+  jammer_escape: { stylePts: 850, baseBounty: 1200, streakWeight: 2 },
+  boost_pad: { stylePts: 300, baseBounty: 250, streakWeight: 1 },
+  pickup_orb: { stylePts: 450, baseBounty: 750, streakWeight: 1 },
+  airborne_escape: { stylePts: 750, baseBounty: 950, streakWeight: 2 },
 };
 
 /**
@@ -1255,6 +1263,12 @@ export interface DifficultyChallengeRules {
   trafficDensityMult: number;
   bustRateMult: number;
   patrolDetectBonusM: number;
+  copSpeedScale: number;
+  copAccelScale: number;
+  copUnitCapScale: number;
+  roadblockIntervalMult: number;
+  spikeDurationSec: number;
+  bustThresholdKmh: number;
 }
 
 const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallengeRules> = {
@@ -1271,26 +1285,38 @@ const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallenge
     alignmentPullMax: 0.0,
     totaledDamageThreshold: null,
     oncomingTrafficFraction: 0.0,
-    trafficDensityMult: 1.0,
-    bustRateMult: 1.0,
-    patrolDetectBonusM: 0,
+    trafficDensityMult: 0.80,
+    bustRateMult: 0.48,
+    patrolDetectBonusM: -22,
+    copSpeedScale: 0.72,
+    copAccelScale: 0.72,
+    copUnitCapScale: 0.72,
+    roadblockIntervalMult: 1.65,
+    spikeDurationSec: 1.4,
+    bustThresholdKmh: 12,
   },
   Medium: {
     rewindsAllowed: 3,
-    passiveNosRegenScale: 0.85,
+    passiveNosRegenScale: 0.92,
     wallScrubLight: 0.96,
     wallScrubMedium: 0.82,
     wallScrubHeavy: 0.62,
     wallGrindDragPerSec: 0.24,
     wallImpactThresholdMps: 14.5,
-    playerDamageMult: 0.72,
+    playerDamageMult: 0.65,
     damageDragMax: 0.15,
-    alignmentPullMax: 0.014,
+    alignmentPullMax: 0.008,
     totaledDamageThreshold: null,
-    oncomingTrafficFraction: 0.24,
-    trafficDensityMult: 1.15,
-    bustRateMult: 1.15,
-    patrolDetectBonusM: 10,
+    oncomingTrafficFraction: 0.12,
+    trafficDensityMult: 1.0,
+    bustRateMult: 0.68,
+    patrolDetectBonusM: -10,
+    copSpeedScale: 0.82,
+    copAccelScale: 0.82,
+    copUnitCapScale: 0.84,
+    roadblockIntervalMult: 1.32,
+    spikeDurationSec: 1.7,
+    bustThresholdKmh: 14,
   },
   Hard: {
     rewindsAllowed: 1,
@@ -1306,8 +1332,14 @@ const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallenge
     totaledDamageThreshold: 1.05,
     oncomingTrafficFraction: 0.40,
     trafficDensityMult: 1.35,
-    bustRateMult: 1.42,
-    patrolDetectBonusM: 25,
+    bustRateMult: 1.0,
+    patrolDetectBonusM: 12,
+    copSpeedScale: 0.92,
+    copAccelScale: 0.94,
+    copUnitCapScale: 1.0,
+    roadblockIntervalMult: 1.0,
+    spikeDurationSec: 2.2,
+    bustThresholdKmh: 16,
   },
   Expert: {
     rewindsAllowed: 0,
@@ -1323,14 +1355,92 @@ const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallenge
     totaledDamageThreshold: 0.98,
     oncomingTrafficFraction: 0.50,
     trafficDensityMult: 1.50,
-    bustRateMult: 1.72,
-    patrolDetectBonusM: 40,
+    bustRateMult: 1.25,
+    patrolDetectBonusM: 22,
+    copSpeedScale: 0.98,
+    copAccelScale: 1.0,
+    copUnitCapScale: 1.0,
+    roadblockIntervalMult: 0.92,
+    spikeDurationSec: 2.6,
+    bustThresholdKmh: 18,
   },
 };
 
 export function getDifficultyChallengeRules(difficulty: TrackDifficulty): DifficultyChallengeRules {
   return CHALLENGE_RULES_BY_DIFFICULTY[difficulty];
 }
+
+/**
+ * Computes fair difficulty-scaled police chase top speed without harsh rubber-band over-capping,
+ * so clean driving, NOS, boost pads, and shortcuts genuinely open an escape gap.
+ */
+export function computeEffectiveCopTargetSpeedKmh(params: {
+  baseCopTopSpeedKmh: number;
+  difficulty: TrackDifficulty;
+  cornerAngleRad: number;
+  roadWetness: number;
+  hitStunActive: boolean;
+  isHeadOn: boolean;
+  targetDistM: number;
+}): number {
+  const rules = getDifficultyChallengeRules(params.difficulty);
+  const cornerDrag = Math.min(0.24, Math.abs(params.cornerAngleRad) * 0.28);
+  const wetDrag = Math.max(0, Math.min(1, params.roadWetness)) * 0.1;
+  const cornerScale = Math.max(0.58, 1 - cornerDrag - wetDrag);
+  // Gentle closing pace when trailing far back — capped at 1.0x so cops never outrun hyper-speed players unfairly
+  const distFactor =
+    !params.isHeadOn && params.targetDistM > 35
+      ? Math.min(1.0, 0.94 + (params.targetDistM - 35) / 800)
+      : 0.96;
+  const stunScale = params.hitStunActive ? 0.46 : 1.0;
+  return params.baseCopTopSpeedKmh * rules.copSpeedScale * cornerScale * distFactor * stunScale;
+}
+
+export interface EmpJammerTarget {
+  distanceM: number;
+  wrecked: boolean;
+  isRoadblock: boolean;
+}
+
+export interface EmpJammerEvaluation {
+  stunnedIndices: number[];
+  stunDurationSec: number;
+  chopperBlindSec: number;
+  losCloakSec: number;
+  evadeBoostPct: number;
+  clearSpiked: boolean;
+  clearBustProgress: boolean;
+}
+
+/**
+ * Pure evaluation of an EMP Jammer escape pulse against surrounding police cruisers.
+ */
+export function evaluateEmpJammerPulse(
+  targets: readonly EmpJammerTarget[],
+  radiusM = 68,
+  stunDurationSec = 3.8,
+  chopperBlindSec = 10.5,
+  losCloakSec = 7.5,
+  evadeBoostPct = 24,
+): EmpJammerEvaluation {
+  const stunnedIndices: number[] = [];
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t.wrecked && !t.isRoadblock && t.distanceM <= radiusM) {
+      stunnedIndices.push(i);
+    }
+  }
+  return {
+    stunnedIndices,
+    stunDurationSec,
+    chopperBlindSec,
+    losCloakSec,
+    evadeBoostPct,
+    clearSpiked: true,
+    clearBustProgress: true,
+  };
+}
+
 
 
 

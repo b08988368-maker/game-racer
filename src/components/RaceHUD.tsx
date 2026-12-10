@@ -31,6 +31,7 @@ import {
   Volume2,
   VolumeX,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { AI_PERSONALITY_TRAITS } from '../config/aiConfig';
 import { SURFACE_MODIFIERS } from '../config/physicsConfig';
@@ -79,6 +80,7 @@ interface Props {
   onPause: () => void;
   onSkipIntro?: () => void;
   onFinishFreeroam?: () => void;
+  onTriggerJammer?: () => void;
   onTouchInput: (key: TouchActionKey, down: boolean) => void;
 }
 
@@ -113,6 +115,7 @@ export const RaceHUD: React.FC<Props> = React.memo(({
   onPause,
   onSkipIntro,
   onFinishFreeroam,
+  onTriggerJammer,
   onTouchInput,
 }) => {
   const keys = controlBindings ?? getDefaultControlBindings(aeLookEnabled);
@@ -622,10 +625,24 @@ export const RaceHUD: React.FC<Props> = React.memo(({
               {telemetry.minimapBlips.map((b, idx) => {
                 const pt = minimapData.toMap(b.x, b.z);
                 if (b.type === 'cooldown') {
-                  return <circle key={`cd-${idx}`} cx={pt.x} cy={pt.y} r="3.5" fill="#10B981" opacity="0.9" />;
+                  return <circle key={`cd-${idx}`} cx={pt.x} cy={pt.y} r="3.8" fill="#10B981" stroke="#D1FAE5" strokeWidth="0.9" opacity="0.95" />;
                 }
                 if (b.type === 'breaker') {
-                  return <rect key={`pb-${idx}`} x={pt.x - 2.2} y={pt.y - 2.2} width="4.4" height="4.4" fill="#F59E0B" />;
+                  return <rect key={`pb-${idx}`} x={pt.x - 2.3} y={pt.y - 2.3} width="4.6" height="4.6" fill="#F59E0B" />;
+                }
+                if (b.type === 'boostpad') {
+                  return (
+                    <polygon
+                      key={`bp-${idx}`}
+                      points={`${pt.x},${pt.y - 3.1} ${pt.x + 3.1},${pt.y} ${pt.x},${pt.y + 3.1} ${pt.x - 3.1},${pt.y}`}
+                      fill="#06B6D4"
+                      stroke="#E0F2FE"
+                      strokeWidth="0.7"
+                    />
+                  );
+                }
+                if (b.type === 'pickup') {
+                  return <circle key={`pk-${idx}`} cx={pt.x} cy={pt.y} r="2.1" fill="#FACC15" stroke="#D946EF" strokeWidth="0.8" />;
                 }
                 if (b.type === 'rival') {
                   return <circle key={`rv-${idx}`} cx={pt.x} cy={pt.y} r="3.2" fill="#E2E8F0" />;
@@ -1353,8 +1370,20 @@ export const RaceHUD: React.FC<Props> = React.memo(({
                         : 'LOS BROKEN'}
                   </span>
                   {telemetry.helicopterActive && (
-                    <span className={telemetry.inCooldownZone ? 'text-slate-400' : 'text-amber-300 font-bold'}>
-                      {telemetry.inCooldownZone ? 'CHOPPER MASKED' : 'CHOPPER 2'}
+                    <span
+                      className={
+                        (telemetry.chopperJammedTimer ?? 0) > 0
+                          ? 'text-cyan-300 font-bold'
+                          : telemetry.inCooldownZone
+                            ? 'text-slate-400'
+                            : 'text-amber-300 font-bold'
+                      }
+                    >
+                      {(telemetry.chopperJammedTimer ?? 0) > 0
+                        ? `CHOPPER JAMMED ${telemetry.chopperJammedTimer?.toFixed(0)}S`
+                        : telemetry.inCooldownZone
+                          ? 'CHOPPER MASKED'
+                          : 'CHOPPER 2'}
                     </span>
                   )}
                 </div>
@@ -1381,6 +1410,48 @@ export const RaceHUD: React.FC<Props> = React.memo(({
                       </div>
                     </div>
                   )
+                )}
+
+                <div className="pointer-events-auto pt-0.5 space-y-1">
+                  <button
+                    type="button"
+                    disabled={!telemetry.jammerReady || !onTriggerJammer}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onTriggerJammer?.();
+                    }}
+                    className={`w-full px-2 py-1 nfs-chamfer-sm border flex items-center justify-between text-[10px] font-mono-tabular font-bold uppercase tracking-wider transition-colors ${
+                      telemetry.jammerReady
+                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 hover:bg-cyan-400 hover:text-black cursor-pointer'
+                        : 'bg-white/5 border-white/15 text-slate-400 cursor-default'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-cyan-300" />
+                      EMP JAMMER
+                    </span>
+                    <span>
+                      {(telemetry.jammerActiveTimer ?? 0) > 0
+                        ? `CLOAK ${telemetry.jammerActiveTimer?.toFixed(1)}S`
+                        : telemetry.jammerReady
+                          ? `READY [${formatKeyCode(keys.jammer.primary)}]`
+                          : `${telemetry.jammerCharge ?? 0}%`}
+                    </span>
+                  </button>
+                  <div className="h-1 bg-white/12 overflow-hidden">
+                    <div
+                      className={`h-full transition-[width] duration-75 ${
+                        telemetry.jammerReady ? 'bg-cyan-400' : 'bg-fuchsia-400'
+                      }`}
+                      style={{ width: `${Math.max(0, Math.min(100, telemetry.jammerCharge ?? 0))}%` }}
+                    />
+                  </div>
+                </div>
+
+                {telemetry.activeEscapeHint && (
+                  <div className="px-2 py-1 bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-tabular font-bold text-emerald-200 uppercase leading-tight">
+                    {telemetry.activeEscapeHint}
+                  </div>
                 )}
 
                 <div className="flex items-center justify-between text-xs font-mono-tabular text-slate-300">
@@ -1883,7 +1954,7 @@ export const RaceHUD: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        {/* Style / Drift / Draft Callout Chips (raised cleanly above left-thumb steering when touch controls are visible) */}
+        {/* Style / Drift / Draft / EMP / Pickup Callout Chips (raised cleanly above left-thumb steering when touch controls are visible) */}
         {(telemetry.isDrifting ||
           (mode === 'drift' && (telemetry.drift?.atRiskScore ?? 0) > 0) ||
           telemetry.isSlipstreaming ||
@@ -1891,12 +1962,24 @@ export const RaceHUD: React.FC<Props> = React.memo(({
           telemetry.slingshotActive ||
           (telemetry.slingshotCharge ?? 0) > 5 ||
           (telemetry.styleComboMult ?? 1) > 1 ||
-          (telemetry.styleComboPoints ?? 0) > 0) && (
+          (telemetry.styleComboPoints ?? 0) > 0 ||
+          (telemetry.pickupsCollected ?? 0) > 0 ||
+          (telemetry.jammerActiveTimer ?? 0) > 0) && (
           <div
             className={`fixed left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-none ${
               showTouchControls ? (viewportFlags.isShort ? 'bottom-28' : 'bottom-40') : 'bottom-4'
             }`}
           >
+            {(telemetry.jammerActiveTimer ?? 0) > 0 && (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-cyan-400 border-l-4 border-l-fuchsia-400 font-display uppercase tracking-wider text-xs font-bold text-cyan-200 tabular-nums">
+                EMP CLOAK {telemetry.jammerActiveTimer?.toFixed(1)}S
+              </div>
+            )}
+            {(telemetry.pickupsCollected ?? 0) > 0 && (
+              <div className="inline-block px-3 py-1 nfs-chamfer-sm nfs-carbon-bg border border-fuchsia-400/60 border-l-4 border-l-yellow-400 font-display uppercase tracking-wider text-xs font-bold text-yellow-300 tabular-nums">
+                ORBS {telemetry.pickupsCollected}
+              </div>
+            )}
             {mode === 'drift' && telemetry.drift && telemetry.drift.atRiskScore > 0 && (
               <div className="inline-flex flex-col gap-1 px-3 py-1.5 nfs-chamfer-sm nfs-carbon-bg border border-amber-400/70 border-l-4 border-l-amber-400 font-display uppercase tracking-wider text-xs font-bold text-white tabular-nums">
                 <div className="flex items-center gap-2">
@@ -2044,6 +2127,27 @@ export const RaceHUD: React.FC<Props> = React.memo(({
               style={{ touchAction: 'none' }}
             >
               <div className={`flex flex-col ${viewportFlags.isShort ? 'gap-1.5' : 'gap-2'}`}>
+                {(telemetry.pursuitState !== 'none' || telemetry.jammerReady) && onTriggerJammer && (
+                  <button
+                    type="button"
+                    aria-label="Activate EMP Jammer"
+                    disabled={!telemetry.jammerReady}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      onTriggerJammer();
+                    }}
+                    className={`w-14 sm:w-16 nfs-chamfer-sm border font-display font-bold text-[10px] tracking-wider touch-none select-none transition-colors ${
+                      viewportFlags.isShort ? 'h-7' : 'h-8 sm:h-9'
+                    } ${
+                      telemetry.jammerReady
+                        ? 'bg-fuchsia-500/35 border-cyan-300 text-cyan-100'
+                        : 'bg-white/10 border-white/20 text-slate-400'
+                    }`}
+                  >
+                    {telemetry.jammerReady ? 'EMP' : `${telemetry.jammerCharge ?? 0}%`}
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Activate Nitrous"

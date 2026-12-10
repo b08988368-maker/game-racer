@@ -15,6 +15,7 @@ export type ControlAction =
   | 'handbrake'
   | 'nitrous'
   | 'speedbreaker'
+  | 'jammer'
   | 'lookLeft'
   | 'lookRight'
   | 'lookBack'
@@ -226,6 +227,7 @@ export function getDefaultControlBindings(aeLookEnabled = false): ControlBinding
     handbrake: { primary: 'Space' },
     nitrous: { primary: 'ShiftLeft', secondary: 'ShiftRight' },
     speedbreaker: { primary: 'KeyX', secondary: 'KeyB' },
+    jammer: { primary: 'KeyF', secondary: 'KeyJ' },
     lookLeft: aeLookEnabled ? { primary: 'KeyA' } : { primary: 'KeyQ' },
     lookRight: { primary: 'KeyE' },
     lookBack: { primary: 'KeyL' },
@@ -249,6 +251,7 @@ export const CONTROL_ACTION_LABELS: { action: ControlAction; label: string; cate
   { action: 'handbrake', label: 'Handbrake / Drift', category: 'Driving' },
   { action: 'nitrous', label: 'Nitrous Boost (NOS)', category: 'Driving' },
   { action: 'speedbreaker', label: 'Speedbreaker Slow-Mo', category: 'Driving' },
+  { action: 'jammer', label: 'EMP Jammer (Police Escape)', category: 'Driving' },
   { action: 'resetToTrack', label: 'Reset Car to Road', category: 'Driving' },
   { action: 'rewind', label: '5s Rewind', category: 'Driving' },
   { action: 'instantRestart', label: 'Instant Restart Event', category: 'Driving' },

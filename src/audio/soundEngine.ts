@@ -316,6 +316,9 @@ class SoundEngine {
     gearShift: -1,
     overtake: -1,
     sectorSplit: -1,
+    jammerPulse: -1,
+    pickupChime: -1,
+    boostPad: -1,
   };
   private scheduledTimeouts = new Set<number>();
   private resumeListenerAttached = false;
@@ -2227,6 +2230,106 @@ class SoundEngine {
       osc.start(t);
       osc.stop(t + 0.15);
       this.trackAndCleanupVoice(osc, [osc, g], (idx * 0.06 + 0.16) * 1000);
+    });
+  }
+
+  public triggerJammerPulse() {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    if (!this.canPlaySfx('jammerPulse', true)) return;
+    this.ensureRunning();
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+
+    // Electric EMP sweep down + futuristic harmonic shimmer
+    const sweep = ctx.createOscillator();
+    sweep.type = 'sawtooth';
+    sweep.frequency.setValueAtTime(980, now);
+    sweep.frequency.exponentialRampToValueAtTime(64, now + 0.42);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+    bp.Q.value = 2.8;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.28, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    sweep.connect(bp);
+    bp.connect(sg);
+    sg.connect(bus);
+    sweep.start(now);
+    sweep.stop(now + 0.46);
+    this.trackAndCleanupVoice(sweep, [sweep, bp, sg], 480);
+
+    // Punchy sub-bass EMP drop
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.34);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.36, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    sub.connect(subG);
+    subG.connect(bus);
+    sub.start(now);
+    sub.stop(now + 0.38);
+    this.trackAndCleanupVoice(sub, [sub, subG], 400);
+  }
+
+  public triggerBoostPad() {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    if (!this.canPlaySfx('boostPad')) return;
+    this.ensureRunning();
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+
+    [330, 495, 660].forEach((freq, idx) => {
+      const t = now + idx * 0.025;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.45, t + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.2);
+      this.trackAndCleanupVoice(osc, [osc, g], (idx * 0.025 + 0.21) * 1000);
+    });
+  }
+
+  public triggerPickupChime(kind: 'bounty' | 'nitrous' | 'repair' | 'jammer' = 'bounty') {
+    if (!this.ctx || !this.sfxBus || this.muted || this.audioSettings.sfxVolume <= 0.005) return;
+    if (!this.canPlaySfx('pickupChime')) return;
+    this.ensureRunning();
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    const now = ctx.currentTime;
+    const notes =
+      kind === 'repair'
+        ? [523.25, 659.25, 783.99]
+        : kind === 'nitrous'
+          ? [587.33, 880.0]
+          : kind === 'jammer'
+            ? [493.88, 739.99, 987.77]
+            : [659.25, 987.77];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.13, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.17);
+      this.trackAndCleanupVoice(osc, [osc, g], (idx * 0.04 + 0.18) * 1000);
     });
   }
 }
