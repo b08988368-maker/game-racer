@@ -1286,83 +1286,83 @@ const CHALLENGE_RULES_BY_DIFFICULTY: Record<TrackDifficulty, DifficultyChallenge
     totaledDamageThreshold: null,
     oncomingTrafficFraction: 0.0,
     trafficDensityMult: 0.80,
-    bustRateMult: 0.48,
-    patrolDetectBonusM: -22,
+    bustRateMult: 0.56,
+    patrolDetectBonusM: -14,
     copSpeedScale: 0.72,
-    copAccelScale: 0.72,
-    copUnitCapScale: 0.72,
-    roadblockIntervalMult: 1.65,
-    spikeDurationSec: 1.4,
-    bustThresholdKmh: 12,
+    copAccelScale: 0.74,
+    copUnitCapScale: 0.76,
+    roadblockIntervalMult: 1.5,
+    spikeDurationSec: 1.5,
+    bustThresholdKmh: 15,
   },
   Medium: {
     rewindsAllowed: 3,
-    passiveNosRegenScale: 0.92,
-    wallScrubLight: 0.96,
-    wallScrubMedium: 0.82,
-    wallScrubHeavy: 0.62,
-    wallGrindDragPerSec: 0.24,
-    wallImpactThresholdMps: 14.5,
-    playerDamageMult: 0.65,
-    damageDragMax: 0.15,
-    alignmentPullMax: 0.008,
+    passiveNosRegenScale: 0.82,
+    wallScrubLight: 0.95,
+    wallScrubMedium: 0.80,
+    wallScrubHeavy: 0.59,
+    wallGrindDragPerSec: 0.28,
+    wallImpactThresholdMps: 13.8,
+    playerDamageMult: 0.80,
+    damageDragMax: 0.18,
+    alignmentPullMax: 0.014,
     totaledDamageThreshold: null,
-    oncomingTrafficFraction: 0.12,
-    trafficDensityMult: 1.0,
-    bustRateMult: 0.68,
-    patrolDetectBonusM: -10,
-    copSpeedScale: 0.82,
-    copAccelScale: 0.82,
-    copUnitCapScale: 0.84,
-    roadblockIntervalMult: 1.32,
-    spikeDurationSec: 1.7,
-    bustThresholdKmh: 14,
+    oncomingTrafficFraction: 0.18,
+    trafficDensityMult: 1.12,
+    bustRateMult: 0.95,
+    patrolDetectBonusM: 8,
+    copSpeedScale: 0.93,
+    copAccelScale: 0.96,
+    copUnitCapScale: 0.95,
+    roadblockIntervalMult: 1.08,
+    spikeDurationSec: 2.15,
+    bustThresholdKmh: 21,
   },
   Hard: {
     rewindsAllowed: 1,
-    passiveNosRegenScale: 0.42,
-    wallScrubLight: 0.915,
-    wallScrubMedium: 0.76,
-    wallScrubHeavy: 0.54,
-    wallGrindDragPerSec: 0.42,
-    wallImpactThresholdMps: 11.5,
-    playerDamageMult: 1.05,
-    damageDragMax: 0.25,
-    alignmentPullMax: 0.032,
-    totaledDamageThreshold: 1.05,
-    oncomingTrafficFraction: 0.40,
-    trafficDensityMult: 1.35,
-    bustRateMult: 1.0,
-    patrolDetectBonusM: 12,
-    copSpeedScale: 0.92,
-    copAccelScale: 0.94,
+    passiveNosRegenScale: 0.34,
+    wallScrubLight: 0.90,
+    wallScrubMedium: 0.74,
+    wallScrubHeavy: 0.50,
+    wallGrindDragPerSec: 0.46,
+    wallImpactThresholdMps: 10.8,
+    playerDamageMult: 1.18,
+    damageDragMax: 0.27,
+    alignmentPullMax: 0.036,
+    totaledDamageThreshold: 1.0,
+    oncomingTrafficFraction: 0.42,
+    trafficDensityMult: 1.40,
+    bustRateMult: 1.32,
+    patrolDetectBonusM: 25,
+    copSpeedScale: 1.04,
+    copAccelScale: 1.08,
     copUnitCapScale: 1.0,
-    roadblockIntervalMult: 1.0,
-    spikeDurationSec: 2.2,
-    bustThresholdKmh: 16,
+    roadblockIntervalMult: 0.82,
+    spikeDurationSec: 2.75,
+    bustThresholdKmh: 25,
   },
   Expert: {
     rewindsAllowed: 0,
-    passiveNosRegenScale: 0.22,
-    wallScrubLight: 0.88,
-    wallScrubMedium: 0.70,
-    wallScrubHeavy: 0.46,
-    wallGrindDragPerSec: 0.56,
-    wallImpactThresholdMps: 9.5,
-    playerDamageMult: 1.28,
-    damageDragMax: 0.30,
-    alignmentPullMax: 0.048,
-    totaledDamageThreshold: 0.98,
-    oncomingTrafficFraction: 0.50,
-    trafficDensityMult: 1.50,
-    bustRateMult: 1.25,
-    patrolDetectBonusM: 22,
-    copSpeedScale: 0.98,
-    copAccelScale: 1.0,
+    passiveNosRegenScale: 0.16,
+    wallScrubLight: 0.86,
+    wallScrubMedium: 0.67,
+    wallScrubHeavy: 0.42,
+    wallGrindDragPerSec: 0.60,
+    wallImpactThresholdMps: 9.0,
+    playerDamageMult: 1.42,
+    damageDragMax: 0.32,
+    alignmentPullMax: 0.052,
+    totaledDamageThreshold: 0.94,
+    oncomingTrafficFraction: 0.52,
+    trafficDensityMult: 1.56,
+    bustRateMult: 1.56,
+    patrolDetectBonusM: 35,
+    copSpeedScale: 1.10,
+    copAccelScale: 1.15,
     copUnitCapScale: 1.0,
-    roadblockIntervalMult: 0.92,
-    spikeDurationSec: 2.6,
-    bustThresholdKmh: 18,
+    roadblockIntervalMult: 0.72,
+    spikeDurationSec: 3.15,
+    bustThresholdKmh: 30,
   },
 };
 
@@ -1371,8 +1371,8 @@ export function getDifficultyChallengeRules(difficulty: TrackDifficulty): Diffic
 }
 
 /**
- * Computes fair difficulty-scaled police chase top speed without harsh rubber-band over-capping,
- * so clean driving, NOS, boost pads, and shortcuts genuinely open an escape gap.
+ * Computes difficulty-scaled police intercept target speed with strong closing pace on Medium/Hard/Expert
+ * and fair capped pacing on Easy.
  */
 export function computeEffectiveCopTargetSpeedKmh(params: {
   baseCopTopSpeedKmh: number;
@@ -1384,15 +1384,15 @@ export function computeEffectiveCopTargetSpeedKmh(params: {
   targetDistM: number;
 }): number {
   const rules = getDifficultyChallengeRules(params.difficulty);
-  const cornerDrag = Math.min(0.24, Math.abs(params.cornerAngleRad) * 0.28);
-  const wetDrag = Math.max(0, Math.min(1, params.roadWetness)) * 0.1;
-  const cornerScale = Math.max(0.58, 1 - cornerDrag - wetDrag);
-  // Gentle closing pace when trailing far back — capped at 1.0x so cops never outrun hyper-speed players unfairly
+  const cornerDrag = Math.min(0.20, Math.abs(params.cornerAngleRad) * 0.24);
+  const wetDrag = Math.max(0, Math.min(1, params.roadWetness)) * 0.07;
+  const cornerScale = Math.max(0.64, 1 - cornerDrag - wetDrag);
+  const maxDistBoost = params.difficulty === 'Easy' ? 1.0 : params.difficulty === 'Medium' ? 1.06 : 1.14;
   const distFactor =
-    !params.isHeadOn && params.targetDistM > 35
-      ? Math.min(1.0, 0.94 + (params.targetDistM - 35) / 800)
-      : 0.96;
-  const stunScale = params.hitStunActive ? 0.46 : 1.0;
+    !params.isHeadOn && params.targetDistM > 28
+      ? Math.min(maxDistBoost, 0.97 + (params.targetDistM - 28) / 480)
+      : 0.98;
+  const stunScale = params.hitStunActive ? 0.44 : 1.0;
   return params.baseCopTopSpeedKmh * rules.copSpeedScale * cornerScale * distFactor * stunScale;
 }
 

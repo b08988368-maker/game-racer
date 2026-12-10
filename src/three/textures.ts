@@ -621,11 +621,11 @@ export function createStartBannerTexture(maxAnisotropy: number): THREE.CanvasTex
   ctx.font = 'bold 24px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('START // FINISH', 512, 54);
+  ctx.fillText('START · FINISH', 512, 54);
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 62px sans-serif';
-  ctx.fillText('ROCKPORT // MOST WANTED', 512, 118);
+  ctx.fillText('ROCKPORT · MOST WANTED', 512, 118);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -760,7 +760,7 @@ export function createLaunchLineTexture(maxAnisotropy: number): THREE.CanvasText
   ctx.font = 'bold 50px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('START // LAUNCH GRID', 512, 64);
+  ctx.fillText('START · LAUNCH GRID', 512, 64);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1442,7 +1442,7 @@ export function createShortcutAdvanceSignTexture(
 
   ctx.fillStyle = '#F8FAFC';
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(arrowLeft ? 'KEEP LEFT // TURN IN' : 'KEEP RIGHT // TURN IN', textCenter, 114);
+  ctx.fillText(arrowLeft ? 'KEEP LEFT · TURN IN' : 'KEEP RIGHT · TURN IN', textCenter, 114);
 
   ctx.fillStyle = '#FDE68A';
   ctx.font = 'bold 20px sans-serif';
@@ -1517,7 +1517,7 @@ export function createTunnelPortalTexture(maxAnisotropy: number): THREE.CanvasTe
   ctx.font = 'bold 34px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('TUNNEL // 5.2M CLEAR', 256, 72);
+  ctx.fillText('TUNNEL · 5.2M CLEAR', 256, 72);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

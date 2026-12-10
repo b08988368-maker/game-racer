@@ -4,13 +4,14 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Flame,
   Ghost,
   KeyRound,
+  Move,
   RotateCcw,
   Settings,
   ShieldAlert,
   Sliders,
-  Sparkles,
   Trophy,
   Wrench,
 } from 'lucide-react';
@@ -91,21 +92,25 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/62 p-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/62 p-3 sm:p-4">
       <div
-        className={`w-full max-w-lg nfs-chamfer nfs-carbon-bg border border-white/18 border-l-4 overflow-hidden shadow-2xl nfs-anim-slide-up ${
-          isDefeat ? 'border-l-red-500' : result.won ? 'border-l-amber-400' : 'border-l-slate-400'
+        className={`w-full max-w-lg max-h-[92dvh] flex flex-col nfs-chamfer nfs-carbon-bg border overflow-hidden shadow-2xl nfs-anim-slide-up ${
+          isDefeat
+            ? 'border-red-500/60 border-t-2 border-t-red-500'
+            : result.won
+              ? 'border-amber-400/55 border-t-2 border-t-amber-400'
+              : 'border-white/20 border-t-2 border-t-slate-400'
         }`}
       >
-        <div className="h-1.5 w-full nfs-hazard-stripe border-b border-white/10" />
-        <div className="p-6 space-y-4">
+        <div className="h-1.5 w-full nfs-hazard-stripe border-b border-white/10 shrink-0" />
+        <div className="p-4 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto">
           <div className="flex items-start justify-between gap-4 nfs-anim-stamp">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular uppercase tracking-wider text-slate-400">
                 <span>{trackMeta?.name ?? result.trackId} · {envLabel}</span>
                 {isMaxedBuild && (
                   <span className="px-1.5 py-0.5 bg-amber-400/20 border border-amber-400/60 text-amber-300 text-[10px] font-bold flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" />
+                    <Flame className="w-3 h-3" />
                     STAGE 5 APEX
                   </span>
                 )}
@@ -167,10 +172,10 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
 
           {result.missionTitle && (
             <div
-              className={`nfs-chamfer-sm px-3.5 py-2.5 text-xs border border-white/10 border-l-4 space-y-1 nfs-anim-slide-up ${
+              className={`nfs-chamfer-sm px-3.5 py-2.5 text-xs border space-y-1 nfs-anim-slide-up ${
                 result.missionCompleted
-                  ? 'bg-emerald-500/12 border-l-emerald-400 text-emerald-200'
-                  : 'bg-red-500/12 border-l-red-500 text-red-200'
+                  ? 'bg-emerald-500/12 border-emerald-400/45 text-emerald-200'
+                  : 'bg-red-500/12 border-red-500/45 text-red-200'
               }`}
               style={{ animationDelay: '70ms' }}
             >
@@ -194,7 +199,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
           )}
 
           {!result.missionTitle && isDefeat && result.missionFailReason && (
-            <div className="bg-red-500/12 border border-white/10 border-l-4 border-l-red-500 nfs-chamfer-sm px-3.5 py-2 text-xs text-red-200 nfs-anim-slide-up" style={{ animationDelay: '70ms' }}>
+            <div className="bg-red-500/12 border border-red-500/45 nfs-chamfer-sm px-3.5 py-2 text-xs text-red-200 nfs-anim-slide-up" style={{ animationDelay: '70ms' }}>
               {result.missionFailReason}
             </div>
           )}
@@ -206,7 +211,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
           )}
 
           {result.bossCarAwarded && (
-            <div className="bg-amber-500/14 border border-amber-400/50 border-l-4 border-l-amber-400 nfs-chamfer-sm p-3.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '100ms' }}>
+            <div className="bg-amber-500/14 border border-amber-400/55 nfs-chamfer-sm p-3.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '100ms' }}>
               <div className="flex items-center gap-2 font-display uppercase tracking-wider font-bold text-amber-300 text-sm">
                 <KeyRound className="w-4 h-4 shrink-0" />
                 <span>PINK SLIP SEIZED: {result.bossCarAwarded.name}</span>
@@ -218,7 +223,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
           )}
 
           {result.isNewTrackWin && (
-            <div className="bg-emerald-500/12 border border-white/10 border-l-4 border-l-emerald-400 nfs-chamfer-sm px-3.5 py-2.5 text-xs text-emerald-200 flex items-center gap-2 nfs-anim-slide-up" style={{ animationDelay: '120ms' }}>
+            <div className="bg-emerald-500/12 border border-emerald-400/45 nfs-chamfer-sm px-3.5 py-2.5 text-xs text-emerald-200 flex items-center gap-2 nfs-anim-slide-up" style={{ animationDelay: '120ms' }}>
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>
                 Circuit Cleared! <strong className="text-white">{wonCount} / 10 Circuits Won</strong>
@@ -294,7 +299,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
 
           {/* Next Blacklist Boss Unlock Progress */}
           {nextRival ? (
-            <div className="bg-[#0B0D13] border border-white/12 border-l-4 border-l-amber-400 nfs-chamfer-sm px-3.5 py-2.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '210ms' }}>
+            <div className="bg-[#0B0D13] border border-amber-400/35 nfs-chamfer-sm px-3.5 py-2.5 text-xs space-y-1 nfs-anim-slide-up" style={{ animationDelay: '210ms' }}>
               <div className="flex items-center justify-between">
                 <span className="text-slate-400 font-display uppercase tracking-wider font-semibold">
                   Target: <strong className="text-amber-400">#{nextRival.rank} {nextRival.alias}</strong>
@@ -329,7 +334,7 @@ export const PostRaceModal: React.FC<PostRaceProps> = ({
           )}
 
           {isNewGhostRecord && (
-            <div className="bg-cyan-500/12 border border-cyan-400/45 border-l-4 border-l-cyan-400 nfs-chamfer-sm px-3.5 py-2 text-xs text-cyan-200 flex items-center justify-between gap-2 nfs-anim-slide-up" style={{ animationDelay: '240ms' }}>
+            <div className="bg-cyan-500/12 border border-cyan-400/50 nfs-chamfer-sm px-3.5 py-2 text-xs text-cyan-200 flex items-center justify-between gap-2 nfs-anim-slide-up" style={{ animationDelay: '240ms' }}>
               <div className="flex items-center gap-2">
                 <Ghost className="w-4 h-4 text-cyan-300 shrink-0" />
                 <span>
@@ -401,7 +406,7 @@ function MetricBox({
   tone?: 'white' | 'amber' | 'emerald';
 }) {
   return (
-    <div className="bg-[#0B0D13] border border-white/12 border-l-2 border-l-white/25 nfs-chamfer-sm px-3 py-2">
+    <div className="bg-[#0B0D13] border border-white/14 nfs-chamfer-sm px-3 py-2">
       <div className="text-[10px] font-display uppercase tracking-wider text-slate-400">{label}</div>
       <div
         className={`font-mono-tabular text-sm font-bold mt-0.5 ${
@@ -423,6 +428,7 @@ export const PauseModal: React.FC<{
   onToggleAeLook: () => void;
   onOpenTuning?: () => void;
   onOpenSettings?: () => void;
+  onOpenHudEditor?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onQuit: () => void;
@@ -435,15 +441,16 @@ export const PauseModal: React.FC<{
   onToggleAeLook,
   onOpenTuning,
   onOpenSettings,
+  onOpenHudEditor,
   onResume,
   onRestart,
   onQuit,
 }) => {
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/82 p-4">
-      <div className="w-full max-w-sm nfs-chamfer nfs-carbon-bg border border-white/18 border-l-4 border-l-amber-400 overflow-hidden shadow-2xl">
-        <div className="h-1.5 w-full nfs-hazard-stripe border-b border-white/10" />
-        <div className="p-6 space-y-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/82 p-3 sm:p-4">
+      <div className="w-full max-w-sm max-h-[92dvh] flex flex-col nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-t-2 border-t-amber-400 overflow-hidden shadow-2xl">
+        <div className="h-1.5 w-full nfs-hazard-stripe border-b border-white/10 shrink-0" />
+        <div className="p-5 sm:p-6 space-y-3.5 overflow-y-auto">
           <h2 className="font-display italic uppercase tracking-wider text-2xl font-bold text-white">Event Paused</h2>
           <div className="space-y-2.5">
             <button
@@ -485,6 +492,19 @@ export const PauseModal: React.FC<{
                   </button>
                 )}
               </div>
+            )}
+            {onOpenHudEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.triggerUiClick();
+                  onOpenHudEditor();
+                }}
+                className="w-full py-2 px-3 nfs-chamfer-sm bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-display uppercase tracking-wider font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>Customize HUD &amp; Touch Controls</span>
+              </button>
             )}
             {onChangeCameraMode && (
               <div className="space-y-1.5">

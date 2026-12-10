@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { musicEngine } from './audio/musicEngine';
 import { soundEngine } from './audio/soundEngine';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HudLayoutEditorModal } from './components/HudLayoutEditorModal';
 import { LiveTuningPanel } from './components/LiveTuningPanel';
 import { MainMenuGarage, MenuTab } from './components/MainMenuGarage';
 import { PauseModal, PostRaceModal } from './components/PostRaceModal';
@@ -17,15 +18,21 @@ import { DEFAULT_AI_SETTINGS } from './config/aiConfig';
 import { HANDLING_PRESETS, HandlingMode } from './config/physicsConfig';
 import {
   AudioSettings,
+  clampHudElementTransform,
   ControlAction,
+  DEFAULT_TOUCH_CONTROL_CONFIG,
   FpsMode,
   getDefaultAudioSettings,
   getDefaultControlBindings,
   GraphicsQuality,
+  HudElementId,
+  HudElementTransform,
   loadDriverSettings,
   normalizeAudioSettings,
+  normalizeTouchControlConfig,
   PersistedDriverSettings,
   saveDriverSettings,
+  TouchControlConfig,
   TouchControlsMode,
 } from './config/settingsConfig';
 import { WeatherMode } from './config/weatherConfig';
@@ -60,6 +67,7 @@ import {
   GarageCameraPreset,
   GarageCarConfig,
   GarageDynoTelemetry,
+  GarageLightingMood,
   LeaderboardEntry,
   MissionDefinition,
   PhysicsTuningParams,
@@ -219,6 +227,8 @@ function GameRoot() {
   const [aiDebugOpen, setAiDebugOpen] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hudEditOpen, setHudEditOpen] = useState(false);
+  const hudEditReturnPausedRef = useRef(false);
   const [aeLookEnabled, setAeLookEnabled] = useState<boolean>(() => loadAeLookSetting());
   const [driverSettings, setDriverSettings] = useState<PersistedDriverSettings>(() =>
     loadDriverSettings(loadAeLookSetting()),
@@ -247,6 +257,9 @@ function GameRoot() {
   const [ghostCopied, setGhostCopied] = useState(false);
   const [outroRevealReady, setOutroRevealReady] = useState(false);
   const [garagePreset, setGaragePreset] = useState<GarageCameraPreset>('orbit');
+  const [garageLightingMood, setGarageLightingMood] = useState<GarageLightingMood>('amber');
+  const [garageAutoSpin, setGarageAutoSpin] = useState(true);
+  const [garageHeadlightsOn, setGarageHeadlightsOn] = useState(true);
   const [dynoTelemetry, setDynoTelemetry] = useState<GarageDynoTelemetry | null>(null);
 
   // Refs for stable RacingEngine callbacks
@@ -372,6 +385,7 @@ function GameRoot() {
       onPauseRequest: () => {
         setPaused((prev) => {
           const next = !prev;
+          if (next) engineRef.current?.setTouchSteerAxis(0);
           engineRef.current?.setPaused(next);
           return next;
         });
@@ -561,18 +575,26 @@ function GameRoot() {
     return () => unsub();
   }, [refreshLeaderboard]);
 
-  // Subscribe to EA Trax playlist updates
+  // Subscribe to soundtrack playlist updates
   useEffect(() => {
     return musicEngine.subscribe((label) => {
       setCurrentTrackLabel(label);
     });
   }, []);
 
-  // Escape key closes SettingsModal or toggles Pause during race (respects active keybind capture)
+  // Escape key closes HUD Editor / SettingsModal or toggles Pause during race (respects active keybind capture)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isCapturingKeyRef.current) return;
       if (e.key === 'Escape') {
+        if (hudEditOpen) {
+          setHudEditOpen(false);
+          if (screen === 'race' && !raceResult && !hudEditReturnPausedRef.current) {
+            setPaused(false);
+            engineRef.current?.setPaused(false);
+          }
+          return;
+        }
         if (settingsOpen) {
           setSettingsOpen(false);
           return;
@@ -580,6 +602,7 @@ function GameRoot() {
         if (screen === 'race' && !raceResult) {
           setPaused((prev) => {
             const next = !prev;
+            if (next) engineRef.current?.setTouchSteerAxis(0);
             engineRef.current?.setPaused(next);
             return next;
           });
@@ -588,7 +611,7 @@ function GameRoot() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, raceResult, settingsOpen]);
+  }, [screen, raceResult, settingsOpen, hudEditOpen]);
 
   const muted = driverSettings.audio.masterMuted;
   const musicMuted = driverSettings.audio.musicMuted;
@@ -731,6 +754,67 @@ function GameRoot() {
     setDriverSettings((prev) => ({ ...prev, touchControlsMode }));
   }, []);
 
+  const handleUpdateTouchControls = useCallback((patch: Partial<TouchControlConfig>) => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      touchControls: normalizeTouchControlConfig({ ...prev.touchControls, ...patch }),
+    }));
+  }, []);
+
+  const handleResetTouchControls = useCallback(() => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      touchControls: { ...DEFAULT_TOUCH_CONTROL_CONFIG },
+    }));
+  }, []);
+
+  const handleUpdateHudElement = useCallback((id: HudElementId, transform: HudElementTransform) => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      hudLayout: {
+        ...prev.hudLayout,
+        [id]: clampHudElementTransform(transform),
+      },
+    }));
+  }, []);
+
+  const handleResetHudElement = useCallback((id: HudElementId) => {
+    setDriverSettings((prev) => {
+      const next = { ...prev.hudLayout };
+      delete next[id];
+      return { ...prev, hudLayout: next };
+    });
+  }, []);
+
+  const handleResetHudLayout = useCallback(() => {
+    setDriverSettings((prev) => ({
+      ...prev,
+      hudLayout: {},
+    }));
+  }, []);
+
+  const handleEnterHudEditMode = useCallback(
+    (returnToPaused = false) => {
+      hudEditReturnPausedRef.current = returnToPaused;
+      setSettingsOpen(false);
+      if (screen === 'race' && !raceResult) {
+        setPaused(true);
+        engineRef.current?.setTouchSteerAxis(0);
+        engineRef.current?.setPaused(true);
+      }
+      setHudEditOpen(true);
+    },
+    [raceResult, screen],
+  );
+
+  const handleExitHudEditMode = useCallback(() => {
+    setHudEditOpen(false);
+    if (screen === 'race' && !raceResult && !hudEditReturnPausedRef.current) {
+      setPaused(false);
+      engineRef.current?.setPaused(false);
+    }
+  }, [raceResult, screen]);
+
   const handleUpdateBinding = useCallback(
     (action: ControlAction, slot: 'primary' | 'secondary', code: string | undefined) => {
       setDriverSettings((prev) => ({
@@ -780,6 +864,7 @@ function GameRoot() {
     setGhostCopied(false);
     setOutroRevealReady(false);
     setPaused(false);
+    engineRef.current?.setTouchSteerAxis(0);
     engineRef.current?.instantRestartRace();
   }, []);
 
@@ -792,6 +877,7 @@ function GameRoot() {
   }, []);
   const handleOpenSettingsPaused = useCallback(() => {
     setPaused(true);
+    engineRef.current?.setTouchSteerAxis(0);
     engineRef.current?.setPaused(true);
     setSettingsOpen(true);
   }, []);
@@ -799,6 +885,7 @@ function GameRoot() {
   const handleSkipIntro = useCallback(() => engineRef.current?.skipIntro(), []);
   const handlePauseRace = useCallback(() => {
     setPaused(true);
+    engineRef.current?.setTouchSteerAxis(0);
     engineRef.current?.setPaused(true);
   }, []);
   const handleFinishFreeroam = useCallback(() => engineRef.current?.finishFreeroamEarly(), []);
@@ -817,6 +904,9 @@ function GameRoot() {
     },
     [],
   );
+  const handleTouchSteerAxis = useCallback((axis: number) => {
+    engineRef.current?.setTouchSteerAxis(axis);
+  }, []);
 
   const handleExportCurrentGhost = async () => {
     const json = engineRef.current?.exportBestGhostJson();
@@ -834,6 +924,27 @@ function GameRoot() {
     setGaragePreset(preset);
     engineRef.current?.setGarageCameraPreset(preset);
   };
+
+  const handleChangeGarageMood = useCallback((mood: GarageLightingMood) => {
+    setGarageLightingMood(mood);
+    engineRef.current?.setGarageLightingMood(mood);
+  }, []);
+
+  const handleToggleGarageAutoSpin = useCallback(() => {
+    setGarageAutoSpin((prev) => {
+      const next = !prev;
+      engineRef.current?.setGarageShowcaseState({ autoSpin: next });
+      return next;
+    });
+  }, []);
+
+  const handleToggleGarageHeadlights = useCallback(() => {
+    setGarageHeadlightsOn((prev) => {
+      const next = !prev;
+      engineRef.current?.setGarageShowcaseState({ headlightsOn: next });
+      return next;
+    });
+  }, []);
 
   const handleSetGarageDynoMode = useCallback(
     (active: boolean, opts?: { gasHeld?: boolean; autoPull?: boolean; nosHeld?: boolean }) => {
@@ -997,6 +1108,7 @@ function GameRoot() {
     setScreen('menu');
     const spec = CARS.find((c) => c.id === profile.selectedCarId) ?? CARS[0];
     const cfg = normalizeCarConfig(garageConfigs[spec.id], spec.id, profile.uid);
+    engineRef.current?.setTouchSteerAxis(0);
     engineRef.current?.setGarageDynoMode(false);
     engineRef.current?.showGarageCar(spec, cfg);
     soundEngine.init();
@@ -1027,6 +1139,12 @@ function GameRoot() {
           currentTrackLabel={currentTrackLabel}
           garagePreset={garagePreset}
           onSelectGaragePreset={handleSelectGaragePreset}
+          garageLightingMood={garageLightingMood}
+          onChangeGarageMood={handleChangeGarageMood}
+          garageAutoSpin={garageAutoSpin}
+          onToggleGarageAutoSpin={handleToggleGarageAutoSpin}
+          garageHeadlightsOn={garageHeadlightsOn}
+          onToggleGarageHeadlights={handleToggleGarageHeadlights}
           dynoTelemetry={dynoTelemetry}
           onSetGarageDynoMode={handleSetGarageDynoMode}
           onTriggerGarageDynoAction={handleTriggerGarageDynoAction}
@@ -1058,9 +1176,18 @@ function GameRoot() {
           fpsMode={driverSettings.fpsMode}
           cameraMode={driverSettings.cameraMode}
           touchControlsMode={driverSettings.touchControlsMode}
+          touchControls={driverSettings.touchControls}
+          hudLayout={driverSettings.hudLayout}
+          hudEditMode={hudEditOpen}
           controlBindings={driverSettings.controlBindings}
           onChangeFpsMode={handleChangeFpsMode}
           onChangeCameraMode={handleChangeCameraMode}
+          onChangeTouchControlsMode={handleChangeTouchControlsMode}
+          onUpdateHudElement={handleUpdateHudElement}
+          onResetHudElement={handleResetHudElement}
+          onResetHudLayout={handleResetHudLayout}
+          onEnterHudEditMode={() => handleEnterHudEditMode(false)}
+          onExitHudEditMode={handleExitHudEditMode}
           onToggleAeLook={handleToggleAeLook}
           onToggleTuning={handleToggleTuning}
           onToggleDebug={handleToggleDebug}
@@ -1078,10 +1205,11 @@ function GameRoot() {
           onFinishFreeroam={handleFinishFreeroam}
           onTriggerJammer={handleTriggerJammer}
           onTouchInput={handleTouchInput}
+          onTouchSteerAxis={handleTouchSteerAxis}
         />
       )}
 
-      {screen === 'race' && tuningOpen && !raceResult && (
+      {screen === 'race' && tuningOpen && !raceResult && !hudEditOpen && (
         <LiveTuningPanel
           handlingMode={driverSettings.handlingMode}
           assists={driverSettings.assists}
@@ -1094,7 +1222,7 @@ function GameRoot() {
         />
       )}
 
-      {screen === 'race' && paused && !settingsOpen && !raceResult && (
+      {screen === 'race' && paused && !settingsOpen && !hudEditOpen && !raceResult && (
         <PauseModal
           aeLookEnabled={aeLookEnabled}
           fpsMode={driverSettings.fpsMode}
@@ -1108,6 +1236,7 @@ function GameRoot() {
             setTuningOpen(true);
           }}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenHudEditor={() => handleEnterHudEditMode(true)}
           onResume={() => {
             setPaused(false);
             engineRef.current?.setPaused(false);
@@ -1136,6 +1265,7 @@ function GameRoot() {
           fpsMode={driverSettings.fpsMode}
           cameraMode={driverSettings.cameraMode}
           touchControlsMode={driverSettings.touchControlsMode}
+          touchControls={driverSettings.touchControls}
           difficultyMode={driverSettings.difficultyMode}
           handlingMode={driverSettings.handlingMode}
           assists={driverSettings.assists}
@@ -1149,10 +1279,15 @@ function GameRoot() {
           audioSettings={driverSettings.audio}
           gamepadConnected={gamepadState.connected}
           gamepadId={gamepadState.id}
+          customizedHudCount={Object.keys(driverSettings.hudLayout ?? {}).length}
+          onOpenHudEditor={() => handleEnterHudEditMode(screen === 'race' && paused)}
+          onResetHudLayout={handleResetHudLayout}
           onChangeGraphicsQuality={handleChangeGraphicsQuality}
           onChangeFpsMode={handleChangeFpsMode}
           onChangeCameraMode={handleChangeCameraMode}
           onChangeTouchControlsMode={handleChangeTouchControlsMode}
+          onUpdateTouchControls={handleUpdateTouchControls}
+          onResetTouchControls={handleResetTouchControls}
           onChangeDifficultyMode={handleChangeDifficultyMode}
           onSelectHandlingMode={handleSelectHandlingMode}
           onToggleAssist={handleToggleAssist}
@@ -1170,6 +1305,19 @@ function GameRoot() {
             isCapturingKeyRef.current = capturing;
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {hudEditOpen && screen === 'menu' && (
+        <HudLayoutEditorModal
+          hudLayout={driverSettings.hudLayout}
+          touchControls={driverSettings.touchControls}
+          touchControlsMode={driverSettings.touchControlsMode}
+          onUpdateElement={handleUpdateHudElement}
+          onResetElement={handleResetHudElement}
+          onResetAll={handleResetHudLayout}
+          onChangeTouchControlsMode={handleChangeTouchControlsMode}
+          onClose={handleExitHudEditMode}
         />
       )}
     </div>

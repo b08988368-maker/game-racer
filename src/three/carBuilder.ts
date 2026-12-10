@@ -237,6 +237,41 @@ function makeChamferCube(
 }
 
 /**
+ * Extrudes a 2D (z, y) side-profile car silhouette cleanly across width (x) with beveled edges.
+ * Points must trace counter-clockwise around the profile where negative z is front (-hl) and positive z is rear (+hl).
+ */
+function makeSculptedSideExtrusion(
+  pointsZY: readonly [number, number][],
+  extrudeWidth: number,
+  bevel = 0.048,
+  lowDetail = false,
+): THREE.BufferGeometry {
+  const b = lowDetail ? 0 : Math.min(bevel, extrudeWidth * 0.14);
+  const innerW = Math.max(0.12, extrudeWidth - b * 2);
+  const shape = new THREE.Shape();
+  for (let i = 0; i < pointsZY.length; i++) {
+    const sx = -pointsZY[i][0];
+    const sy = pointsZY[i][1];
+    if (i === 0) shape.moveTo(sx, sy);
+    else shape.lineTo(sx, sy);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: innerW,
+    bevelEnabled: !lowDetail && b > 0.004,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelSegments: lowDetail ? 0 : 2,
+    curveSegments: 1,
+  });
+  geo.translate(0, 0, -innerW * 0.5);
+  geo.rotateY(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Projects clean top-down automotive UVs onto merged cubic paint geometry so racing
  * stripes, Most Wanted razor flanks, and police door graphics map accurately.
  */
@@ -2405,14 +2440,27 @@ export function buildCarMesh(opts: BuildCarOptions): CarVisualHandles {
   if (isPolice || isRhino) {
     carbonParts.push(
       {
-        geo: new THREE.BoxGeometry(width * (isRhino ? 0.86 : 0.70), isRhino ? 0.34 : 0.22, 0.15),
+        geo: new THREE.BoxGeometry(width * (isRhino ? 0.86 : 0.72), isRhino ? 0.34 : 0.22, 0.15),
         pos: [0, clearance + (isRhino ? 0.30 : 0.20), -hl - 0.04],
       },
-      // Vertical pushbar uprights
       { geo: new THREE.BoxGeometry(0.07, 0.34, 0.16), pos: [-width * 0.20, clearance + 0.24, -hl - 0.04] },
       { geo: new THREE.BoxGeometry(0.07, 0.34, 0.16), pos: [width * 0.20, clearance + 0.24, -hl - 0.04] },
       { geo: new THREE.BoxGeometry(width * 0.60, 0.07, 0.22), pos: [0, roofY + 0.045, 0.05] },
     );
+    if (!isRhino) {
+      // Wraparound headlight brush-bars + dual A-pillar search spotlights + dual trunk radio antennas
+      carbonParts.push(
+        { geo: new THREE.BoxGeometry(width * 0.88, 0.035, 0.06), pos: [0, clearance + 0.34, -hl - 0.05] },
+        { geo: new THREE.BoxGeometry(0.04, 0.18, 0.08), pos: [-width * 0.42, clearance + 0.26, -hl - 0.03] },
+        { geo: new THREE.BoxGeometry(0.04, 0.18, 0.08), pos: [width * 0.42, clearance + 0.26, -hl - 0.03] },
+        { geo: new THREE.CylinderGeometry(0.01, 0.014, 0.52, 6), pos: [-width * 0.34, clearance + height * 0.58 + 0.24, hl - 0.24] },
+        { geo: new THREE.CylinderGeometry(0.01, 0.014, 0.52, 6), pos: [width * 0.34, clearance + height * 0.58 + 0.24, hl - 0.24] },
+      );
+      headlightParts.push(
+        { geo: new THREE.SphereGeometry(0.058, 8, 6), pos: [-width * 0.43, clearance + height * 0.58, -hl * 0.32] },
+        { geo: new THREE.SphereGeometry(0.058, 8, 6), pos: [width * 0.43, clearance + height * 0.58, -hl * 0.32] },
+      );
+    }
 
     lightbarRed = track(
       new THREE.MeshStandardMaterial({

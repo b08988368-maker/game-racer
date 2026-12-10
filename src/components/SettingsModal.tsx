@@ -8,6 +8,7 @@ import {
   Ghost,
   Keyboard,
   Monitor,
+  Move,
   Music,
   Play,
   RotateCcw,
@@ -33,11 +34,14 @@ import {
   CONTROL_ACTION_LABELS,
   ControlAction,
   ControlBindings,
+  DEFAULT_TOUCH_CONTROL_CONFIG,
   formatKeyCode,
   FPS_MODE_SPECS,
   FpsMode,
   GRAPHICS_QUALITY_PRESETS,
   GraphicsQuality,
+  TouchControlConfig,
+  TouchControlLayout,
   TouchControlsMode,
 } from '../config/settingsConfig';
 import { WEATHER_MODE_OPTIONS, WeatherMode } from '../config/weatherConfig';
@@ -57,6 +61,7 @@ interface Props {
   fpsMode: FpsMode;
   cameraMode: CameraMode;
   touchControlsMode: TouchControlsMode;
+  touchControls?: TouchControlConfig;
   difficultyMode: DifficultyOverride;
   handlingMode: HandlingMode;
   assists: AssistSettings;
@@ -70,10 +75,15 @@ interface Props {
   audioSettings: AudioSettings;
   gamepadConnected: boolean;
   gamepadId: string | null;
+  customizedHudCount?: number;
+  onOpenHudEditor?: () => void;
+  onResetHudLayout?: () => void;
   onChangeGraphicsQuality: (q: GraphicsQuality) => void;
   onChangeFpsMode: (fps: FpsMode) => void;
   onChangeCameraMode: (mode: CameraMode) => void;
   onChangeTouchControlsMode: (m: TouchControlsMode) => void;
+  onUpdateTouchControls?: (patch: Partial<TouchControlConfig>) => void;
+  onResetTouchControls?: () => void;
   onChangeDifficultyMode: (d: DifficultyOverride) => void;
   onSelectHandlingMode: (m: HandlingMode) => void;
   onToggleAssist: (k: keyof AssistSettings) => void;
@@ -98,6 +108,7 @@ export const SettingsModal: React.FC<Props> = ({
   fpsMode,
   cameraMode,
   touchControlsMode,
+  touchControls = DEFAULT_TOUCH_CONTROL_CONFIG,
   difficultyMode,
   handlingMode,
   assists,
@@ -111,10 +122,15 @@ export const SettingsModal: React.FC<Props> = ({
   audioSettings,
   gamepadConnected,
   gamepadId,
+  customizedHudCount = 0,
+  onOpenHudEditor,
+  onResetHudLayout,
   onChangeGraphicsQuality,
   onChangeFpsMode,
   onChangeCameraMode,
   onChangeTouchControlsMode,
+  onUpdateTouchControls,
+  onResetTouchControls,
   onChangeDifficultyMode,
   onSelectHandlingMode,
   onToggleAssist,
@@ -131,12 +147,18 @@ export const SettingsModal: React.FC<Props> = ({
   onCapturingChange,
   onClose,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>('display');
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    if (typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768)) {
+      return 'controls';
+    }
+    return 'display';
+  });
   const [listening, setListening] = useState<{ action: ControlAction; slot: 'primary' | 'secondary' } | null>(null);
   const [ghostImportRaw, setGhostImportRaw] = useState('');
   const [ghostFeedback, setGhostFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [recordsRefresh, setRecordsRefresh] = useState(0);
+  const [gyroStatus, setGyroStatus] = useState<string | null>(null);
 
   const offlineRecords: TrackBestRecord[] = Object.values(loadOfflineTrackRecords()).sort((a, b) =>
     a.trackId.localeCompare(b.trackId),
@@ -196,21 +218,49 @@ export const SettingsModal: React.FC<Props> = ({
     }
   };
 
+  const handleToggleTiltSteer = async () => {
+    soundEngine.triggerUiClick();
+    if (!touchControls.tiltSteer) {
+      const DeviceOrient = typeof window !== 'undefined'
+        ? (window.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)
+        : undefined;
+      if (DeviceOrient && typeof DeviceOrient.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrient.requestPermission();
+          if (perm !== 'granted') {
+            setGyroStatus('Motion sensor permission denied by browser.');
+            return;
+          }
+          setGyroStatus('Tilt sensor permission granted.');
+        } catch {
+          setGyroStatus('Motion sensor permission required on iOS Safari.');
+          return;
+        }
+      } else {
+        setGyroStatus('Tilt steering active when driving.');
+      }
+      onUpdateTouchControls?.({ tiltSteer: true });
+    } else {
+      setGyroStatus(null);
+      onUpdateTouchControls?.({ tiltSteer: false });
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/82 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col nfs-chamfer nfs-carbon-bg border border-white/18 border-l-4 border-l-amber-400 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/82 p-2.5 sm:p-4">
+      <div className="w-full max-w-2xl max-h-[92dvh] flex flex-col nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-t-2 border-t-amber-400 shadow-2xl overflow-hidden">
         <div className="h-1.5 w-full nfs-hazard-stripe border-b border-white/10 shrink-0" />
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#0A0C11] border-b border-white/12 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Sliders className="w-5 h-5 text-amber-400" />
-            <div>
-              <h2 className="font-display italic uppercase tracking-wider text-xl font-bold text-white leading-none">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-[#0A0C11] border-b border-white/12 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Sliders className="w-5 h-5 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display italic uppercase tracking-wider text-lg sm:text-xl font-bold text-white leading-none truncate">
                 Driver &amp; System Settings
               </h2>
-              <p className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
-                Saved offline automatically · Handling, Audio Mix, Ghosts &amp; Controls
+              <p className="text-[11px] font-mono-tabular text-slate-400 mt-0.5 truncate">
+                Saved locally · Handling, Touch Layouts, Audio Mix &amp; Controls
               </p>
             </div>
           </div>
@@ -220,7 +270,7 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               onClose();
             }}
-            className="p-1.5 nfs-chamfer-sm bg-white/8 hover:bg-white/16 border border-white/15 text-slate-300 hover:text-white cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center nfs-chamfer-sm bg-white/8 hover:bg-white/16 border border-white/15 text-slate-300 hover:text-white cursor-pointer shrink-0"
             aria-label="Close Settings"
           >
             <X className="w-4 h-4" />
@@ -228,14 +278,14 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         {/* Sub-Tabs */}
-        <div className="flex flex-wrap items-center gap-2 px-5 pt-3 pb-2 bg-[#0D1017] border-b border-white/10 shrink-0">
+        <div className="flex items-center gap-2 px-4 sm:px-5 pt-2.5 pb-2 bg-[#0D1017] border-b border-white/10 overflow-x-auto shrink-0">
           <button
             type="button"
             onClick={() => {
               soundEngine.triggerUiClick();
               setTab('display');
             }}
-            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'display'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
@@ -250,7 +300,7 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               setTab('audio');
             }}
-            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'audio'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
@@ -265,7 +315,7 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               setTab('records');
             }}
-            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'records'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
@@ -280,14 +330,14 @@ export const SettingsModal: React.FC<Props> = ({
               soundEngine.triggerUiClick();
               setTab('controls');
             }}
-            className={`px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] px-3 py-1.5 nfs-chamfer-sm font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
               tab === 'controls'
                 ? 'bg-amber-400 text-black border-amber-300'
                 : 'bg-[#141822] text-slate-300 border-white/15 hover:text-white'
             }`}
           >
             <Keyboard className="w-3.5 h-3.5" />
-            <span>Controls &amp; Pad</span>
+            <span>Touch &amp; Controls</span>
           </button>
         </div>
 
@@ -430,14 +480,26 @@ export const SettingsModal: React.FC<Props> = ({
 
               {/* Touch Controls */}
               <section className="space-y-2 pt-3 border-t border-white/10">
-                <div className="flex items-center gap-2 text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>On-Screen Touch Controls</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>On-Screen Touch Controls</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.triggerUiClick();
+                      setTab('controls');
+                    }}
+                    className="px-2 py-0.5 nfs-chamfer-sm bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-[10px] font-display uppercase tracking-wider font-bold text-cyan-200 cursor-pointer"
+                  >
+                    Customize Layout
+                  </button>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      { id: 'auto', label: 'Auto (Mobile)', desc: 'Shows on small/touch viewports' },
+                      { id: 'auto', label: 'Auto (Mobile)', desc: 'Shows on touch viewports' },
                       { id: 'always', label: 'Always On', desc: 'Visible on all screen sizes' },
                       { id: 'off', label: 'Off', desc: 'Hide touch buttons completely' },
                     ] as { id: TouchControlsMode; label: string; desc: string }[]
@@ -732,7 +794,7 @@ export const SettingsModal: React.FC<Props> = ({
                         }`}
                       />
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">EA Trax Soundtrack</div>
+                        <div className="text-xs font-semibold text-white truncate">Race Soundtrack</div>
                         <div className="text-[10px] text-slate-400 leading-tight">
                           Nightdrive &amp; Drift Phonk music channel
                         </div>
@@ -768,7 +830,7 @@ export const SettingsModal: React.FC<Props> = ({
                       },
                       {
                         key: 'musicVolume',
-                        label: 'EA Trax Music Volume',
+                        label: 'Soundtrack Music Volume',
                         desc: 'Garage & race Nightdrive / Drift Phonk soundtrack level',
                         accentClass: 'accent-cyan-400',
                         badgeClass: 'text-cyan-300',
@@ -1011,6 +1073,288 @@ export const SettingsModal: React.FC<Props> = ({
             </>
           ) : (
             <>
+              {/* Mobile Touch & Gyro Customization */}
+              <section className="p-3.5 nfs-chamfer-sm bg-[#0C0F16] border border-cyan-400/35 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-display uppercase tracking-wider font-bold text-cyan-300">
+                    <Smartphone className="w-4 h-4" />
+                    <span>Mobile Touch &amp; Tilt Customization</span>
+                  </div>
+                  {onResetTouchControls && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.triggerUiClick();
+                        onResetTouchControls();
+                        setGyroStatus(null);
+                      }}
+                      className="px-2.5 py-1 min-h-[34px] nfs-chamfer-sm bg-[#161B26] hover:bg-[#1F2636] border border-white/18 text-[10px] font-display uppercase tracking-wider font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Touch</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Visibility */}
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'auto', label: 'Auto' },
+                      { id: 'always', label: 'Always On' },
+                      { id: 'off', label: 'Off' },
+                    ] as { id: TouchControlsMode; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.triggerUiClick();
+                        onChangeTouchControlsMode(opt.id);
+                      }}
+                      className={`min-h-[40px] px-2.5 py-1.5 nfs-chamfer-sm border text-xs font-display uppercase font-bold transition-colors cursor-pointer ${
+                        touchControlsMode === opt.id
+                          ? 'bg-cyan-400 text-black border-cyan-300'
+                          : 'bg-[#141925] text-slate-300 border-white/15 hover:border-white/35'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Steering Layout Style */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-display uppercase tracking-wider font-bold text-slate-300">
+                    Steering Control Style
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        { id: 'buttons', label: 'Arrows + Drift', desc: 'Crisp L/R thumb pads' },
+                        { id: 'wheel', label: 'Steer Wheel', desc: 'Drag virtual rim' },
+                        { id: 'slider', label: 'Steer Slider', desc: 'Smooth thumb bar' },
+                        { id: 'split_pedals', label: 'Edge Pedals', desc: 'Tall thumb triggers' },
+                      ] as { id: TouchControlLayout; label: string; desc: string }[]
+                    ).map((opt) => {
+                      const active = touchControls.layout === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.triggerUiClick();
+                            onUpdateTouchControls?.({ layout: opt.id });
+                          }}
+                          className={`min-h-[54px] text-left p-2 nfs-chamfer-sm border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-amber-400/20 border-amber-400 text-white'
+                              : 'bg-[#121722] border-white/12 text-slate-300 hover:border-white/30'
+                          }`}
+                        >
+                          <div className="font-display uppercase font-bold text-[11px] text-amber-300">
+                            {opt.label}
+                          </div>
+                          <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{opt.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Behavior Toggles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleTiltSteer()}
+                    className={`min-h-[46px] px-2.5 py-2 nfs-chamfer-sm border text-left transition-colors cursor-pointer ${
+                      touchControls.tiltSteer
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-[#121722] border-white/12 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="text-[10px] font-display uppercase font-bold">Gyro / Tilt</div>
+                    <div className="text-[10px] font-mono-tabular font-bold mt-0.5">
+                      {touchControls.tiltSteer ? 'ENABLED' : 'OFF'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.triggerUiClick();
+                      onUpdateTouchControls?.({ autoGas: !touchControls.autoGas });
+                    }}
+                    className={`min-h-[46px] px-2.5 py-2 nfs-chamfer-sm border text-left transition-colors cursor-pointer ${
+                      touchControls.autoGas
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-[#121722] border-white/12 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="text-[10px] font-display uppercase font-bold">Auto-Gas</div>
+                    <div className="text-[10px] font-mono-tabular font-bold mt-0.5">
+                      {touchControls.autoGas ? 'ENABLED' : 'MANUAL'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.triggerUiClick();
+                      onUpdateTouchControls?.({ swapSides: !touchControls.swapSides });
+                    }}
+                    className={`min-h-[46px] px-2.5 py-2 nfs-chamfer-sm border text-left transition-colors cursor-pointer ${
+                      touchControls.swapSides
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                        : 'bg-[#121722] border-white/12 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="text-[10px] font-display uppercase font-bold">Hand Layout</div>
+                    <div className="text-[10px] font-mono-tabular font-bold mt-0.5">
+                      {touchControls.swapSides ? 'SWAPPED' : 'STANDARD'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.triggerUiClick();
+                      onUpdateTouchControls?.({ haptics: !touchControls.haptics });
+                    }}
+                    className={`min-h-[46px] px-2.5 py-2 nfs-chamfer-sm border text-left transition-colors cursor-pointer ${
+                      touchControls.haptics
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-[#121722] border-white/12 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="text-[10px] font-display uppercase font-bold">Haptics</div>
+                    <div className="text-[10px] font-mono-tabular font-bold mt-0.5">
+                      {touchControls.haptics ? 'ON' : 'OFF'}
+                    </div>
+                  </button>
+                </div>
+
+                {gyroStatus && (
+                  <div className="text-[10px] font-mono-tabular text-emerald-300 bg-emerald-500/10 border border-emerald-400/35 px-2.5 py-1.5 nfs-chamfer-sm">
+                    {gyroStatus}
+                  </div>
+                )}
+
+                {/* Touch Sliders */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div className="p-2.5 nfs-chamfer-sm bg-[#121722] border border-white/10 space-y-1">
+                    <div className="flex justify-between text-[10px] font-mono-tabular">
+                      <span className="text-slate-300 uppercase">Button Size</span>
+                      <span className="text-amber-300 font-bold">{Math.round(touchControls.buttonScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={75}
+                      max={150}
+                      step={5}
+                      value={Math.round(touchControls.buttonScale * 100)}
+                      aria-label="Touch Button Size"
+                      onChange={(e) => onUpdateTouchControls?.({ buttonScale: Number(e.target.value) / 100 })}
+                      className="w-full h-2 accent-amber-400 cursor-pointer"
+                    />
+                  </div>
+                  <div className="p-2.5 nfs-chamfer-sm bg-[#121722] border border-white/10 space-y-1">
+                    <div className="flex justify-between text-[10px] font-mono-tabular">
+                      <span className="text-slate-300 uppercase">Opacity</span>
+                      <span className="text-cyan-300 font-bold">{Math.round(touchControls.buttonOpacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={35}
+                      max={100}
+                      step={5}
+                      value={Math.round(touchControls.buttonOpacity * 100)}
+                      aria-label="Touch Button Opacity"
+                      onChange={(e) => onUpdateTouchControls?.({ buttonOpacity: Number(e.target.value) / 100 })}
+                      className="w-full h-2 accent-cyan-400 cursor-pointer"
+                    />
+                  </div>
+                  <div className="p-2.5 nfs-chamfer-sm bg-[#121722] border border-white/10 space-y-1">
+                    <div className="flex justify-between text-[10px] font-mono-tabular">
+                      <span className="text-slate-300 uppercase">Steer Sensitivity</span>
+                      <span className="text-emerald-300 font-bold">{touchControls.steerSensitivity.toFixed(2)}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={65}
+                      max={175}
+                      step={5}
+                      value={Math.round(touchControls.steerSensitivity * 100)}
+                      aria-label="Touch Steering Sensitivity"
+                      onChange={(e) => onUpdateTouchControls?.({ steerSensitivity: Number(e.target.value) / 100 })}
+                      className="w-full h-2 accent-emerald-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {onOpenHudEditor && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.triggerUiClick();
+                        onOpenHudEditor();
+                      }}
+                      className="flex-1 min-h-[42px] px-3.5 py-2 nfs-chamfer-sm bg-amber-400 hover:bg-amber-300 text-black font-display uppercase tracking-wider font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <Move className="w-4 h-4" />
+                      <span>
+                        Move &amp; Resize HUD / Controls{' '}
+                        {customizedHudCount > 0 ? `(${customizedHudCount} Custom)` : '(Drag Anywhere)'}
+                      </span>
+                    </button>
+                    {customizedHudCount > 0 && onResetHudLayout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.triggerUiClick();
+                          onResetHudLayout();
+                        }}
+                        className="min-h-[42px] px-3 py-2 nfs-chamfer-sm bg-[#161B26] hover:bg-red-500/20 border border-red-400/45 text-red-200 font-display uppercase tracking-wider font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reset Positions</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Live Layout Preview Bar */}
+                <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[#080A0F] border border-white/10 nfs-chamfer-sm text-[10px] font-mono-tabular text-slate-300">
+                  <span>
+                    LEFT:{' '}
+                    <strong className="text-amber-300">
+                      {touchControls.swapSides
+                        ? `${touchControls.autoGas ? 'COAST' : 'GAS'} · BRK · NOS`
+                        : touchControls.layout === 'wheel'
+                          ? 'STEER WHEEL + DRIFT'
+                          : touchControls.layout === 'slider'
+                            ? 'ANALOG SLIDER + DRIFT'
+                            : touchControls.layout === 'split_pedals'
+                              ? 'EDGE STEER + DRIFT'
+                              : 'L / R + DRIFT'}
+                    </strong>
+                  </span>
+                  <span>
+                    RIGHT:{' '}
+                    <strong className="text-cyan-300">
+                      {touchControls.swapSides
+                        ? touchControls.layout === 'wheel'
+                          ? 'STEER WHEEL + DRIFT'
+                          : touchControls.layout === 'slider'
+                            ? 'ANALOG SLIDER + DRIFT'
+                            : 'L / R + DRIFT'
+                        : `${touchControls.autoGas ? 'COAST' : 'GAS'} · BRK · NOS · BRK`}
+                    </strong>
+                  </span>
+                </div>
+              </section>
+
               {/* Gamepad Status */}
               <section className="p-3.5 nfs-chamfer-sm bg-[#0C0F16] border border-white/12 space-y-2">
                 <div className="flex items-center justify-between gap-2">

@@ -1764,10 +1764,17 @@ test('Full car customization config preserves legacy progress, builds custom aer
     (globalThis as { document?: unknown }).document = prevDoc;
   }
 
-  // Verify 100% Nightdrive/Phonk playlist runs offline-safe synth with zero flaky external streams
+  // Verify playlist supports both built-in studio synth and copyright-free CC-BY MP3 streams with offline synth fallback
   assert.ok(EA_TRAX_PLAYLIST.length >= 12);
   for (const song of EA_TRAX_PLAYLIST) {
-    assert.equal(song.kind, 'synth', `Track "${song.title}" must use reliable Nightdrive synth`);
+    assert.ok(
+      song.kind === 'synth' || (song.kind === 'stream' && Boolean(song.url)),
+      `Track "${song.title}" must be studio synth or verified CC-BY stream`,
+    );
+    assert.ok(
+      Array.isArray(song.bassPattern) && song.bassPattern.length >= 8 && Array.isArray(song.leadPattern) && song.leadPattern.length >= 8,
+      `Track "${song.title}" must provide offline synth fallback patterns`,
+    );
     assert.ok(isNightdriveOrHypePhonkTrack(song));
   }
 });

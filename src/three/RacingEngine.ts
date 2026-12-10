@@ -92,6 +92,7 @@ import {
   GarageCameraPreset,
   GarageCarConfig,
   GarageDynoTelemetry,
+  GarageLightingMood,
   GraphicsQuality,
   HandlingMode,
   MinimapBlip,
@@ -440,7 +441,11 @@ export class RacingEngine {
   private shadowTexture: THREE.Texture;
 
   private track: BuiltTrack | null = null;
-  private garageShowroom: { group: THREE.Group; dispose: () => void } | null = null;
+  private garageShowroom: {
+    group: THREE.Group;
+    dispose: () => void;
+    setMood: (mood: GarageLightingMood) => void;
+  } | null = null;
   private garageCar: CarVisualHandles | null = null;
   private skyCanvas: HTMLCanvasElement | null = null;
   private skyCtx: CanvasRenderingContext2D | null = null;
@@ -481,6 +486,9 @@ export class RacingEngine {
   private garageDynoLastEmitMs = 0;
   private garageDynoBackfireTimer = 0;
   private garageDynoWheelAngle = 0;
+  private garageLightingMood: GarageLightingMood = 'amber';
+  private garageAutoSpin = true;
+  private garageHeadlightsOn = true;
 
   private raceParams: RaceStartParams | null = null;
   private racers: RacerEntity[] = [];
@@ -554,7 +562,7 @@ export class RacingEngine {
   private speedTrapBestKmh = 0;
   private shortcutsTaken = 0;
   private activeEnvironment: Exclude<EnvironmentId, 'auto'> = 'golden_dusk';
-  private activeMusicTrackName = 'Midnight Rain Nightdrive';
+  private activeMusicTrackName = 'Metalmania';
   private patrolsEnabled = true;
   private recklessInfractionTimer = 0;
   private highestHeat = 1;
@@ -660,6 +668,7 @@ export class RacingEngine {
 
   private gamepadConnected = false;
   private gamepadSteer = 0;
+  private touchSteerAxis = 0;
   private gamepadThrottleAxis = 0;
   private gamepadBrakeAxis = 0;
   private gamepadThrottleDown = false;
@@ -1773,11 +1782,9 @@ export class RacingEngine {
 
     if (this.garageShowroom) {
       this.garageShowroom.group.visible = true;
+      this.garageShowroom.setMood(this.garageLightingMood);
     }
-    this.garageMainLight.intensity = 144;
     this.garageMainLight.visible = true;
-    this.garageRimLight.color.set('#22D3EE');
-    this.garageRimLight.intensity = 76;
     this.garageRimLight.visible = true;
 
     if (this.garageCar) {
@@ -1796,9 +1803,11 @@ export class RacingEngine {
       isSoftwareGl: this.isSoftwareGl,
       upgradeLevels: config,
       customConfig: config,
+      isPlayer: true,
     });
     this.garageCar.root.position.set(0, 0.030, 0);
     this.scene.add(this.garageCar.root);
+    this.applyGarageShowcaseVisuals();
 
     this.sunLight.position.set(12, 16, 12);
     this.sunLight.target.position.set(0, 0.7, 0);
@@ -2969,6 +2978,10 @@ export class RacingEngine {
     this.resetInput();
   }
 
+  public setTouchSteerAxis(axis: number) {
+    this.touchSteerAxis = THREE.MathUtils.clamp(Number.isFinite(axis) ? axis : 0, -1, 1);
+  }
+
   public setGraphicsQuality(quality: GraphicsQuality) {
     this.graphicsQuality = quality;
     const preset = GRAPHICS_QUALITY_PRESETS[quality];
@@ -3020,6 +3033,69 @@ export class RacingEngine {
     if (preset === 'front') this.garageOrbitAngle = Math.PI + 0.34;
     else if (preset === 'side') this.garageOrbitAngle = Math.PI * 0.5;
     else if (preset === 'rear') this.garageOrbitAngle = 0.34;
+  }
+
+  public setGarageLightingMood(mood: GarageLightingMood) {
+    this.garageLightingMood = mood;
+    this.applyGarageShowcaseVisuals();
+  }
+
+  public setGarageShowcaseState(opts: { autoSpin?: boolean; headlightsOn?: boolean }) {
+    if (opts.autoSpin !== undefined) this.garageAutoSpin = opts.autoSpin;
+    if (opts.headlightsOn !== undefined) this.garageHeadlightsOn = opts.headlightsOn;
+    this.applyGarageShowcaseVisuals();
+  }
+
+  private applyGarageShowcaseVisuals() {
+    if (this.mode !== 'garage') return;
+    const mood = this.garageLightingMood;
+    this.garageShowroom?.setMood(mood);
+    if (mood === 'cyan') {
+      this.garageMainLight.color.set('#E0F2FE');
+      this.garageMainLight.intensity = 148;
+      this.garageRimLight.color.set('#06B6D4');
+      this.garageRimLight.intensity = 88;
+      this.hemiLight.color.set('#BAE6FD');
+      this.hemiLight.intensity = 1.12;
+      this.scene.background = new THREE.Color('#09131F');
+      this.scene.fog = new THREE.FogExp2('#09131F', 0.013);
+    } else if (mood === 'crimson') {
+      this.garageMainLight.color.set('#FFE4E6');
+      this.garageMainLight.intensity = 146;
+      this.garageRimLight.color.set('#EF4444');
+      this.garageRimLight.intensity = 90;
+      this.hemiLight.color.set('#FECACA');
+      this.hemiLight.intensity = 1.05;
+      this.scene.background = new THREE.Color('#190C11');
+      this.scene.fog = new THREE.FogExp2('#190C11', 0.013);
+    } else if (mood === 'stealth') {
+      this.garageMainLight.color.set('#CBD5E1');
+      this.garageMainLight.intensity = 104;
+      this.garageRimLight.color.set('#6366F1');
+      this.garageRimLight.intensity = 64;
+      this.hemiLight.color.set('#94A3B8');
+      this.hemiLight.intensity = 0.78;
+      this.scene.background = new THREE.Color('#07090F');
+      this.scene.fog = new THREE.FogExp2('#07090F', 0.016);
+    } else {
+      this.garageMainLight.color.set('#FFFBEB');
+      this.garageMainLight.intensity = 144;
+      this.garageRimLight.color.set('#22D3EE');
+      this.garageRimLight.intensity = 76;
+      this.hemiLight.color.set('#BAE6FD');
+      this.hemiLight.intensity = 1.08;
+      this.scene.background = new THREE.Color('#0E1320');
+      this.scene.fog = new THREE.FogExp2('#0E1320', 0.013);
+    }
+    if (this.garageCar) {
+      this.garageCar.headlightMat.emissiveIntensity = this.garageHeadlightsOn ? 2.8 : 0.15;
+      if (this.garageCar.headlightBeamMat) {
+        this.garageCar.headlightBeamMat.opacity = this.garageHeadlightsOn ? 0.68 : 0;
+      }
+      if (this.garageCar.brakeLightMat) {
+        this.garageCar.brakeLightMat.emissiveIntensity = this.garageHeadlightsOn ? 1.8 : 0.25;
+      }
+    }
   }
 
   public skipIntro() {
@@ -3085,7 +3161,7 @@ export class RacingEngine {
   public skipMusicTrack(): string {
     const label = musicEngine.nextTrack();
     this.activeMusicTrackName = label;
-    this.pushCallout(`EA TRAX: ${label.toUpperCase()}`, 'cyan');
+    this.pushCallout(`MUSIC: ${label.toUpperCase()}`, 'cyan');
     return label;
   }
 
@@ -4248,7 +4324,7 @@ export class RacingEngine {
     let targetLookY = 0.78;
 
     if (this.garageCameraPreset === 'orbit') {
-      if (!this.garageDragActive) {
+      if (!this.garageDragActive && this.garageAutoSpin) {
         this.garageOrbitAngle += dt * 0.28;
       }
     } else if (this.garageCameraPreset === 'front') {
@@ -5454,7 +5530,12 @@ export class RacingEngine {
 
     const airborne = p.airHeight > 0.12;
     const kbSteer = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
-    const rawSteerAnalog = Math.abs(this.gamepadSteer) > 0.05 ? this.gamepadSteer : kbSteer;
+    const rawSteerAnalog =
+      Math.abs(this.gamepadSteer) > 0.05
+        ? this.gamepadSteer
+        : Math.abs(this.touchSteerAxis) > 0.015
+          ? this.touchSteerAxis
+          : kbSteer;
     const rawThrottleAnalog = this.gamepadThrottleDown ? this.gamepadThrottleAxis : throttleDown ? 1.0 : 0;
     const rawBrakeAnalog = this.gamepadBrakeDown ? this.gamepadBrakeAxis : brakeDown ? 1.0 : 0;
     const unifiedIntent = mapUnifiedDrivingIntent(rawSteerAnalog, rawThrottleAnalog, rawBrakeAnalog);
@@ -7010,14 +7091,25 @@ export class RacingEngine {
             this.currentWallScrape,
             THREE.MathUtils.clamp((Math.abs(r.forwardSpeed) - 14) / 45, 0.25, 1.0),
           );
-          if (Math.random() < 0.68) {
-            _v1.set(r.pos.x + wallNx * 0.9, r.pos.y + 0.45, r.pos.z + wallNz * 0.9);
-            _v2.set((Math.random() - 0.5) * 6, 2.5 + Math.random() * 3.5, (Math.random() - 0.5) * 6);
-            this.spawnParticle(_v1, _v2, '#FBBF24', 0.38, 0.26);
+          if (Math.random() < 0.85) {
+            const sparkCount = impactSeverity > 0.45 ? 3 : 2;
+            for (let sp = 0; sp < sparkCount; sp++) {
+              _v1.set(
+                r.pos.x + wallNx * 0.92 + (Math.random() - 0.5) * 0.4,
+                r.pos.y + 0.35 + Math.random() * 0.35,
+                r.pos.z + wallNz * 0.92 + (Math.random() - 0.5) * 0.4,
+              );
+              _v2.set(
+                -fwdX * (4 + Math.random() * 6) + (Math.random() - 0.5) * 6,
+                2.2 + Math.random() * 3.8,
+                -fwdZ * (4 + Math.random() * 6) + (Math.random() - 0.5) * 6,
+              );
+              this.spawnParticle(_v1, _v2, sp % 2 === 0 ? '#FBBF24' : '#FB923C', 0.34, 0.28);
+            }
           }
           if (Math.abs(r.forwardSpeed) > 18 && impactSeverity > 0.22) {
-            this.camShake = Math.max(this.camShake, Math.min(0.16, impactSeverity * 0.28));
-            soundEngine.triggerImpact(Math.min(0.70, 0.25 + impactSeverity * 0.58));
+            this.camShake = Math.max(this.camShake, Math.min(0.18, impactSeverity * 0.30));
+            soundEngine.triggerImpact(Math.min(0.75, 0.28 + impactSeverity * 0.60));
           }
         }
       }
@@ -7858,8 +7950,9 @@ export class RacingEngine {
     this.copSpawnTimer -= dt;
     if (activeNormalCops < desiredCops && this.copSpawnTimer <= 0) {
       this.copSpawnTimer = Math.max(
-        4.0,
-        (7.6 - this.heatLevel * 0.65) * (raceDiff === 'Easy' ? 1.35 : raceDiff === 'Medium' ? 1.15 : 1.0),
+        2.2,
+        (5.4 - this.heatLevel * 0.58) *
+          (raceDiff === 'Easy' ? 1.45 : raceDiff === 'Medium' ? 1.0 : raceDiff === 'Hard' ? 0.85 : 0.72),
       );
       let leadRacer = p;
       for (let i = 0; i < this.racers.length; i++) {
@@ -7868,18 +7961,20 @@ export class RacingEngine {
           leadRacer = cand;
         }
       }
-      const spawnRhino = this.heatLevel >= 3 && Math.random() > (this.heatLevel >= 4 ? 0.42 : 0.55);
+      const rhinoMinHeat = raceDiff === 'Hard' || raceDiff === 'Expert' ? 2 : 3;
+      const spawnRhino =
+        this.heatLevel >= rhinoMinHeat && Math.random() > (this.heatLevel >= 4 ? 0.34 : 0.46);
       if (spawnRhino) {
         const aheadSamples =
           POLICE_SPAWN_AHEAD_MIN_SAMPLES +
           Math.floor(Math.random() * (POLICE_SPAWN_AHEAD_MAX_SAMPLES - POLICE_SPAWN_AHEAD_MIN_SAMPLES + 1));
-        if (this.heatLevel >= 4 && activeNormalCops + 2 <= desiredCops + 1) {
-          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples, -3.1, false, true, true);
-          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples + 5, 3.1, false, true, true);
+        if (this.heatLevel >= 3 && activeNormalCops + 2 <= desiredCops + 1) {
+          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples, -2.9, false, true, true);
+          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples + 5, 2.9, false, true, true);
           this.pushCallout('TWIN RHINO ENFORCER BARRAGE INBOUND!', 'red');
           this.pushRadio('Cross: Send twin Rhinos down the centerline — crush every lane!');
         } else {
-          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples, (Math.random() - 0.5) * 4.5, false, true, true);
+          this.spawnPoliceCruiser(leadRacer.trackIdx + aheadSamples, (Math.random() - 0.5) * 4.2, false, true, true);
           this.pushCallout('HEAVY RHINO ENFORCER AHEAD ON INTERCEPT!', 'red');
           this.pushRadio('Chopper 2: Heavy Rhino Enforcer charging down the highway!');
         }
@@ -7887,8 +7982,8 @@ export class RacingEngine {
         const aheadOffset =
           activeNormalCops % 2 === 0
             ? POLICE_SPAWN_AHEAD_MIN_SAMPLES + Math.floor(Math.random() * 14)
-            : -32;
-        this.spawnPoliceCruiser(leadRacer.trackIdx + aheadOffset, (Math.random() - 0.5) * 6.0, false, false, false);
+            : -26;
+        this.spawnPoliceCruiser(leadRacer.trackIdx + aheadOffset, (Math.random() - 0.5) * 5.6, false, false, false);
       }
     }
 
@@ -7898,7 +7993,7 @@ export class RacingEngine {
     if (roadblockAllowedForDiff) {
       this.nextRoadblockCooldown -= dt;
       if (this.nextRoadblockCooldown <= 0) {
-        this.nextRoadblockCooldown = Math.max(12.5, (23 - this.heatLevel * 2.1) * pursuitRules.roadblockIntervalMult);
+        this.nextRoadblockCooldown = Math.max(9.0, (18.5 - this.heatLevel * 1.9) * pursuitRules.roadblockIntervalMult);
         const nSamp = this.track.samples.length;
         let rbIdx = (p.trackIdx + 95) % nSamp;
         for (let shift = 0; shift < 8; shift++) {
@@ -8114,22 +8209,40 @@ export class RacingEngine {
             const backIdx = (cop.trackIdx - 8 + this.track.samples.length) % this.track.samples.length;
             _v1.copy(this.track.samples[backIdx].point);
           }
-        } else if (targetDist < 55) {
-          const role = cop.id % 3;
-          const flankOffset = role === 1 ? -2.2 : role === 2 ? 2.2 : 0;
+        } else if (targetDist < 65) {
+          const role = cop.id % 4;
           const tFwdX = -Math.sin(target.heading);
           const tFwdZ = -Math.cos(target.heading);
           const tRightX = Math.cos(target.heading);
           const tRightZ = -Math.sin(target.heading);
-          // Heat 2+ interceptors attempt rear-quarter PIT taps when close; Heat 1 stays in trailing patrol containment
-          const pitPullBack = !cop.isRhino && heatSpec.pitAggression > 0.25 && targetDist < 18
-            ? -2.1 * heatSpec.pitAggression
-            : 0;
-          const pitAim = role === 0 ? 0 : flankOffset * (1 - heatSpec.pitAggression * 0.42);
+          // Coordinated Rolling Box + Rear-Quarter PIT Maneuver
+          let leadOffset = 0;
+          let latAim = 0;
+          if (cop.isRhino) {
+            leadOffset = targetDist < 16 ? 0 : 1.8;
+            latAim = 0;
+          } else if (role === 0) {
+            // PIT interceptor targets rear quarter bumper to induce spin
+            const pitSide = cop.id % 2 === 0 ? -1.1 : 1.1;
+            leadOffset = heatSpec.pitAggression > 0.14 && targetDist < 20 ? -2.0 * heatSpec.pitAggression : -0.6;
+            latAim = pitSide * (1.0 - heatSpec.pitAggression * 0.35);
+          } else if (role === 1) {
+            // Left flank pinch unit
+            leadOffset = targetDist < 16 ? 1.4 : 0.4;
+            latAim = -2.05;
+          } else if (role === 2) {
+            // Right flank pinch unit
+            leadOffset = targetDist < 16 ? 1.4 : 0.4;
+            latAim = 2.05;
+          } else {
+            // Nose blocker / brake-check lead unit
+            leadOffset = targetDist < 18 ? 3.2 : 1.2;
+            latAim = 0;
+          }
           _v1.set(
-            target.pos.x + tRightX * pitAim + tFwdX * pitPullBack,
+            target.pos.x + tRightX * latAim + tFwdX * leadOffset,
             target.pos.y,
-            target.pos.z + tRightZ * pitAim + tFwdZ * pitPullBack,
+            target.pos.z + tRightZ * latAim + tFwdZ * leadOffset,
           );
         } else {
           const aheadIdx = (cop.trackIdx + 8) % this.track.samples.length;
@@ -8467,11 +8580,16 @@ export class RacingEngine {
           cop.vz -= (j / copMass) * nz;
           cop.speed = Math.hypot(cop.vx, cop.vz);
         }
-        cop.hitStunTimer = ramNoseHit ? 1.05 : 0.7;
+        cop.hitStunTimer = ramNoseHit ? 0.92 : 0.56;
 
-        const baseTakedown = cop.isRhino ? 98 : 62;
+        const baseTakedown = cop.isRhino ? 112 : 70;
         const takedownThreshold = ramNoseHit ? baseTakedown * RAM_BAR_TAKEDOWN_MULT : baseTakedown;
-        if (relSpeedKmh > takedownThreshold || (nosRam && relSpeedKmh > 42) || (cop.isRoadblock && Math.abs(p.forwardSpeed) * 3.6 > (ramNoseHit ? 78 : 105))) {
+        const nosTakedownSpeed = cop.isRhino ? 64 : 46;
+        if (
+          relSpeedKmh > takedownThreshold ||
+          (nosRam && relSpeedKmh > nosTakedownSpeed) ||
+          (cop.isRoadblock && Math.abs(p.forwardSpeed) * 3.6 > (ramNoseHit ? 84 : 112))
+        ) {
           cop.wrecked = true;
           cop.wreckTimer = 7;
           applyCarVisualDamage(cop.visual, 0.9, 0.5, 0.65, true, true, false, false, true);
@@ -8493,19 +8611,19 @@ export class RacingEngine {
             'amber',
           );
           p.forwardSpeed *= cop.isRhino
-            ? (ramNoseHit ? 0.84 : 0.72)
+            ? (ramNoseHit ? 0.80 : 0.68)
             : cop.isRoadblock
-              ? (ramNoseHit ? 0.90 : 0.76)
+              ? (ramNoseHit ? 0.89 : 0.74)
               : (ramNoseHit ? RAM_BAR_SPEED_RETENTION : 0.88);
         } else {
-          p.pos.x += nx * 0.7;
-          p.pos.z += nz * 0.7;
-          cop.pos.x -= nx * 0.9;
-          cop.pos.z -= nz * 0.9;
-          cop.vx *= 0.5;
-          cop.vz *= 0.5;
+          p.pos.x += nx * 0.72;
+          p.pos.z += nz * 0.72;
+          cop.pos.x -= nx * 0.85;
+          cop.pos.z -= nz * 0.85;
+          cop.vx *= 0.56;
+          cop.vz *= 0.56;
           cop.speed = Math.hypot(cop.vx, cop.vz);
-          p.forwardSpeed *= cop.isRhino ? 0.78 : cop.isRoadblock ? 0.74 : 0.92;
+          p.forwardSpeed *= cop.isRhino ? 0.72 : cop.isRoadblock ? 0.70 : 0.90;
         }
       }
 
@@ -8641,21 +8759,22 @@ export class RacingEngine {
       this.evadeProgress = Math.max(0, this.evadeProgress - rawDt * 12);
 
       const playerSpeedKmh = Math.abs(p.forwardSpeed) * 3.6;
-      if (closestCopDistToPlayer < 10.2 && playerSpeedKmh < pursuitRules.bustThresholdKmh) {
+      if (closestCopDistToPlayer < 11.0 && playerSpeedKmh < pursuitRules.bustThresholdKmh) {
         let copsNearby = 0;
         for (let ci = 0; ci < this.cops.length; ci++) {
-          if (!this.cops[ci].wrecked && this.cops[ci].pos.distanceToSquared(p.pos) < 13.5 * 13.5) {
+          if (!this.cops[ci].wrecked && this.cops[ci].pos.distanceToSquared(p.pos) < 14.5 * 14.5) {
             copsNearby++;
           }
         }
-        const bustRate = ((this.spikedTimer > 0 ? 30 : 22) + (copsNearby >= 2 ? 12 : 0)) * pursuitRules.bustRateMult;
+        const bustRate =
+          ((this.spikedTimer > 0 ? 36 : 26) + (copsNearby >= 2 ? 14 : 0)) * pursuitRules.bustRateMult;
         this.bustProgress = Math.min(100, this.bustProgress + rawDt * bustRate);
         if (this.bustProgress >= 100) {
           this.pursuitState = 'busted';
           this.completeRace(true);
         }
       } else {
-        this.bustProgress = Math.max(0, this.bustProgress - rawDt * 32);
+        this.bustProgress = Math.max(0, this.bustProgress - rawDt * 28);
       }
     }
 
@@ -9438,10 +9557,10 @@ export class RacingEngine {
     const trackMeta = this.cachedTrackMeta;
     const mode = this.raceParams?.mode ?? 'circuit';
     const introLabel = m
-      ? `BLACKLIST #${m.tierRank} // ${m.title.toUpperCase()}`
+      ? `BLACKLIST #${m.tierRank} · ${m.title.toUpperCase()}`
       : mode === 'blacklist' && this.raceParams?.rival
-        ? `RIVAL PINK-SLIP // #${this.raceParams.rival.rank} ${this.raceParams.rival.alias.toUpperCase()}`
-        : `${trackMeta?.name.toUpperCase() ?? 'ROCKPORT'} // ${mode.toUpperCase()}`;
+        ? `RIVAL PINK-SLIP · #${this.raceParams.rival.rank} ${this.raceParams.rival.alias.toUpperCase()}`
+        : `${trackMeta?.name.toUpperCase() ?? 'ROCKPORT'} · ${mode.toUpperCase()}`;
     const introSubLabel = m
       ? m.objectiveSummary
       : this.raceParams?.rival
@@ -10032,6 +10151,7 @@ export class RacingEngine {
     this.input.handbrake = false;
     this.input.nitrous = false;
     this.input.speedbreaker = false;
+    this.touchSteerAxis = 0;
     this.lookLeft = false;
     this.lookRight = false;
     this.lookBack = false;

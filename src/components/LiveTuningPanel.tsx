@@ -36,7 +36,7 @@ export const LiveTuningPanel: React.FC<Props> = ({
 
   return (
     <aside
-      className="pointer-events-auto fixed top-20 right-4 bottom-24 z-25 w-[350px] max-w-[calc(100vw-2rem)] flex flex-col nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-l-4 border-l-amber-400 shadow-2xl overflow-hidden"
+      className="pointer-events-auto fixed top-16 sm:top-20 right-3 sm:right-4 bottom-20 sm:bottom-24 z-25 w-[345px] max-w-[calc(100vw-1.5rem)] flex flex-col nfs-chamfer nfs-carbon-bg border border-amber-400/45 border-t-2 border-t-amber-400 shadow-2xl overflow-hidden"
       aria-label="Live Physics Tuning Panel"
     >
       {/* Header */}

@@ -1,6 +1,13 @@
 import type { AiPersonality, AiSettings, RubberBandingMode } from '../config/aiConfig';
 import type { AssistSettings, HandlingMode, PhysicsTuningParams, SurfaceType } from '../config/physicsConfig';
-import type { ControlAction, ControlBindings, GraphicsQuality, TouchControlsMode } from '../config/settingsConfig';
+import type {
+  ControlAction,
+  ControlBindings,
+  GraphicsQuality,
+  TouchControlConfig,
+  TouchControlLayout,
+  TouchControlsMode,
+} from '../config/settingsConfig';
 import type { ActiveWeatherState, DayTimePhaseLabel, WeatherMode } from '../config/weatherConfig';
 import type { DriftStyleRank } from '../three/driftScoring';
 
@@ -18,6 +25,8 @@ export type {
   PhysicsTuningParams,
   RubberBandingMode,
   SurfaceType,
+  TouchControlConfig,
+  TouchControlLayout,
   TouchControlsMode,
   WeatherMode,
 };
@@ -98,6 +107,7 @@ export type EngineSoundProfile =
 
 export type CameraMode = 'chase_far' | 'chase_wide' | 'chase_close' | 'hood' | 'bumper';
 export type GarageCameraPreset = 'orbit' | 'front' | 'side' | 'rear';
+export type GarageLightingMood = 'amber' | 'cyan' | 'crimson' | 'stealth';
 
 export type PursuitState = 'none' | 'pursuit' | 'cooldown' | 'evaded' | 'busted';
 export type CinematicPhase = 'intro' | 'countdown' | 'racing' | 'outro';

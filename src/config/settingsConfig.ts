@@ -6,6 +6,240 @@ import { WeatherMode } from './weatherConfig';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type FpsMode = 30 | 60;
 export type TouchControlsMode = 'auto' | 'always' | 'off';
+export type TouchControlLayout = 'buttons' | 'wheel' | 'slider' | 'split_pedals';
+
+export interface TouchControlConfig {
+  layout: TouchControlLayout;
+  swapSides: boolean;
+  autoGas: boolean;
+  tiltSteer: boolean;
+  buttonScale: number; // 0.75..1.35
+  buttonOpacity: number; // 0.40..1.0
+  steerSensitivity: number; // 0.65..1.75
+  haptics: boolean;
+}
+
+export const DEFAULT_TOUCH_CONTROL_CONFIG: TouchControlConfig = {
+  layout: 'buttons',
+  swapSides: false,
+  autoGas: false,
+  tiltSteer: false,
+  buttonScale: 1.0,
+  buttonOpacity: 0.88,
+  steerSensitivity: 1.05,
+  haptics: true,
+};
+
+export function normalizeTouchControlConfig(raw?: Partial<TouchControlConfig> | null): TouchControlConfig {
+  const def = DEFAULT_TOUCH_CONTROL_CONFIG;
+  if (!raw || typeof raw !== 'object') return { ...def };
+  const layout: TouchControlLayout =
+    raw.layout === 'buttons' || raw.layout === 'wheel' || raw.layout === 'slider' || raw.layout === 'split_pedals'
+      ? raw.layout
+      : def.layout;
+  const clamp = (v: unknown, fallback: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+  return {
+    layout,
+    swapSides: typeof raw.swapSides === 'boolean' ? raw.swapSides : def.swapSides,
+    autoGas: typeof raw.autoGas === 'boolean' ? raw.autoGas : def.autoGas,
+    tiltSteer: typeof raw.tiltSteer === 'boolean' ? raw.tiltSteer : def.tiltSteer,
+    buttonScale: clamp(raw.buttonScale, def.buttonScale, 0.75, 1.5),
+    buttonOpacity: clamp(raw.buttonOpacity, def.buttonOpacity, 0.35, 1.0),
+    steerSensitivity: clamp(raw.steerSensitivity, def.steerSensitivity, 0.65, 1.75),
+    haptics: typeof raw.haptics === 'boolean' ? raw.haptics : def.haptics,
+  };
+}
+
+export type HudElementId =
+  | 'throttle'
+  | 'brake'
+  | 'nitrous'
+  | 'speedbreaker'
+  | 'handbrake'
+  | 'jammer'
+  | 'steerLeft'
+  | 'steerRight'
+  | 'steerPad'
+  | 'hudMinimap'
+  | 'hudTelemetry'
+  | 'hudTachometer'
+  | 'hudPursuit';
+
+export interface HudElementTransform {
+  xPct: number; // 4..96
+  yPct: number; // 4..96
+  scale: number; // 0.6..2.2
+  opacity?: number; // 0.3..1.0
+}
+
+export type CustomHudLayout = Partial<Record<HudElementId, HudElementTransform>>;
+
+export interface HudElementMeta {
+  id: HudElementId;
+  label: string;
+  shortLabel: string;
+  category: 'Pedals & Boost' | 'Steering' | 'HUD Panels';
+  defaultX: number;
+  defaultY: number;
+  defaultScale: number;
+}
+
+export const HUD_ELEMENT_META: Record<HudElementId, HudElementMeta> = {
+  throttle: {
+    id: 'throttle',
+    label: 'Accelerate (GAS)',
+    shortLabel: 'GAS',
+    category: 'Pedals & Boost',
+    defaultX: 90,
+    defaultY: 85,
+    defaultScale: 1,
+  },
+  brake: {
+    id: 'brake',
+    label: 'Brake / Reverse',
+    shortLabel: 'BRK',
+    category: 'Pedals & Boost',
+    defaultX: 77,
+    defaultY: 88,
+    defaultScale: 1,
+  },
+  nitrous: {
+    id: 'nitrous',
+    label: 'Nitrous (NOS)',
+    shortLabel: 'NOS',
+    category: 'Pedals & Boost',
+    defaultX: 77,
+    defaultY: 75,
+    defaultScale: 1,
+  },
+  speedbreaker: {
+    id: 'speedbreaker',
+    label: 'Speedbreaker',
+    shortLabel: 'BREAKER',
+    category: 'Pedals & Boost',
+    defaultX: 90,
+    defaultY: 70,
+    defaultScale: 1,
+  },
+  handbrake: {
+    id: 'handbrake',
+    label: 'Handbrake / Drift',
+    shortLabel: 'DRIFT',
+    category: 'Steering',
+    defaultX: 11,
+    defaultY: 73,
+    defaultScale: 1,
+  },
+  jammer: {
+    id: 'jammer',
+    label: 'EMP Jammer',
+    shortLabel: 'EMP',
+    category: 'Pedals & Boost',
+    defaultX: 77,
+    defaultY: 63,
+    defaultScale: 1,
+  },
+  steerLeft: {
+    id: 'steerLeft',
+    label: 'Steer Left',
+    shortLabel: 'LEFT ◀',
+    category: 'Steering',
+    defaultX: 8,
+    defaultY: 87,
+    defaultScale: 1,
+  },
+  steerRight: {
+    id: 'steerRight',
+    label: 'Steer Right',
+    shortLabel: 'RIGHT ▶',
+    category: 'Steering',
+    defaultX: 19,
+    defaultY: 87,
+    defaultScale: 1,
+  },
+  steerPad: {
+    id: 'steerPad',
+    label: 'Wheel / Slider',
+    shortLabel: 'STEER',
+    category: 'Steering',
+    defaultX: 14,
+    defaultY: 85,
+    defaultScale: 1,
+  },
+  hudMinimap: {
+    id: 'hudMinimap',
+    label: 'Track Minimap',
+    shortLabel: 'MAP',
+    category: 'HUD Panels',
+    defaultX: 9,
+    defaultY: 13,
+    defaultScale: 1,
+  },
+  hudTelemetry: {
+    id: 'hudTelemetry',
+    label: 'Lap & Mission Info',
+    shortLabel: 'RACE INFO',
+    category: 'HUD Panels',
+    defaultX: 25,
+    defaultY: 14,
+    defaultScale: 1,
+  },
+  hudTachometer: {
+    id: 'hudTachometer',
+    label: 'Speed & RPM',
+    shortLabel: 'SPEEDO',
+    category: 'HUD Panels',
+    defaultX: 88,
+    defaultY: 54,
+    defaultScale: 1,
+  },
+  hudPursuit: {
+    id: 'hudPursuit',
+    label: 'Pursuit Scanner',
+    shortLabel: 'PURSUIT',
+    category: 'HUD Panels',
+    defaultX: 83,
+    defaultY: 20,
+    defaultScale: 1,
+  },
+};
+
+export const HUD_ELEMENT_IDS = Object.keys(HUD_ELEMENT_META) as HudElementId[];
+
+export function clampHudElementTransform(raw: Partial<HudElementTransform>, base?: HudElementTransform): HudElementTransform {
+  const clamp = (v: unknown, fallback: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+  const fallbackX = base?.xPct ?? 50;
+  const fallbackY = base?.yPct ?? 50;
+  const fallbackScale = base?.scale ?? 1;
+  const out: HudElementTransform = {
+    xPct: Math.round(clamp(raw.xPct, fallbackX, 4, 96) * 10) / 10,
+    yPct: Math.round(clamp(raw.yPct, fallbackY, 4, 96) * 10) / 10,
+    scale: Math.round(clamp(raw.scale, fallbackScale, 0.6, 2.2) * 100) / 100,
+  };
+  if (raw.opacity !== undefined || base?.opacity !== undefined) {
+    out.opacity = Math.round(clamp(raw.opacity, base?.opacity ?? 1, 0.3, 1.0) * 100) / 100;
+  }
+  return out;
+}
+
+export function normalizeHudLayout(raw: unknown): CustomHudLayout {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: CustomHudLayout = {};
+  for (const id of HUD_ELEMENT_IDS) {
+    const entry = (raw as Record<string, unknown>)[id];
+    if (entry && typeof entry === 'object') {
+      const meta = HUD_ELEMENT_META[id];
+      out[id] = clampHudElementTransform(entry as Partial<HudElementTransform>, {
+        xPct: meta.defaultX,
+        yPct: meta.defaultY,
+        scale: meta.defaultScale,
+      });
+    }
+  }
+  return out;
+}
 
 export type ControlAction =
   | 'throttle'
@@ -259,10 +493,10 @@ export const CONTROL_ACTION_LABELS: { action: ControlAction; label: string; cate
   { action: 'lookLeft', label: 'Look Left', category: 'Camera & Tools' },
   { action: 'lookRight', label: 'Look Right', category: 'Camera & Tools' },
   { action: 'lookBack', label: 'Look Back', category: 'Camera & Tools' },
-  { action: 'nextMusicTrack', label: 'Next EA Trax', category: 'Camera & Tools' },
+  { action: 'nextMusicTrack', label: 'Next Music Track', category: 'Camera & Tools' },
   { action: 'toggleTuning', label: 'Live Physics Tuning', category: 'Camera & Tools' },
-  { action: 'toggleTelemetry', label: 'Dev Telemetry Overlay', category: 'Camera & Tools' },
-  { action: 'toggleAiDebug', label: 'AI Racing-Line Debug', category: 'Camera & Tools' },
+  { action: 'toggleTelemetry', label: 'Performance Monitor', category: 'Camera & Tools' },
+  { action: 'toggleAiDebug', label: 'Rival Path Overlay', category: 'Camera & Tools' },
   { action: 'toggleGhost', label: 'Toggle Best Ghost Car', category: 'Camera & Tools' },
 ];
 
@@ -359,6 +593,8 @@ export interface PersistedDriverSettings {
   fpsMode: FpsMode;
   cameraMode: CameraMode;
   touchControlsMode: TouchControlsMode;
+  touchControls: TouchControlConfig;
+  hudLayout: CustomHudLayout;
   controlBindings: ControlBindings;
   audio: AudioSettings;
 }
@@ -382,6 +618,8 @@ export function getDefaultDriverSettings(aeLookEnabled = false): PersistedDriver
     fpsMode: 60,
     cameraMode: 'chase_far',
     touchControlsMode: 'auto',
+    touchControls: { ...DEFAULT_TOUCH_CONTROL_CONFIG },
+    hudLayout: {},
     controlBindings: getDefaultControlBindings(aeLookEnabled),
     audio: getDefaultAudioSettings(),
   };
@@ -455,6 +693,8 @@ export function loadDriverSettings(aeLookEnabled = false): PersistedDriverSettin
       fpsMode: normalizeFpsMode(parsed.fpsMode),
       cameraMode: normalizeCameraMode(parsed.cameraMode),
       touchControlsMode: touchMode,
+      touchControls: normalizeTouchControlConfig(parsed.touchControls),
+      hudLayout: normalizeHudLayout(parsed.hudLayout),
       controlBindings: mergedBindings,
       audio: normalizeAudioSettings(parsed.audio),
     };
